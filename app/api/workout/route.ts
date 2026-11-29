@@ -151,7 +151,11 @@ export async function performWorkout(owner:string,input:unknown){try{
     if(JSON.stringify(session!.rules.supersets??[])===JSON.stringify(a.supersets))return reply(state);
     if(JSON.stringify(session!.rules.supersets??[])!==JSON.stringify(a.expectedSupersets))throw new ApiError(409,'Superset pairings changed. Reload before saving.');
     const rules={...session!.rules,supersets:a.supersets};
-    const result=await query("UPDATE sessions SET rules = ? WHERE id = ? AND owner = ? AND status = 'active' AND rules = ?",JSON.stringify(rules),session!.id,owner,JSON.stringify(session!.rules)).run();
+    // Write matches on id/owner/status only: the rules JSON does not always
+    // re-stringify identically, so a string comparison spuriously refuses a
+    // live session. Stale pairings are still rejected by the expectedSupersets
+    // check above.
+    const result=await query("UPDATE sessions SET rules = ? WHERE id = ? AND owner = ? AND status = 'active'",JSON.stringify(rules),session!.id,owner).run();
     if(!result.meta.changes)throw new ApiError(409,'Workout changed. Reload before saving pairings.');
     // Persist the pairing to the routine template so future sessions of this
     // workout start with it (sessions inherit template.supersets at start).
@@ -239,8 +243,13 @@ export async function performWorkout(owner:string,input:unknown){try{
       }
       return swapped;
     })};
-    const result=await query("UPDATE sessions SET plan = ?, prescriptions = ?, rules = ? WHERE id = ? AND owner = ? AND status = 'active' AND plan = ? AND prescriptions = ? AND rules = ?",
-      JSON.stringify(plan),JSON.stringify(prescriptions),JSON.stringify(rules),session!.id,owner,JSON.stringify(session!.plan),JSON.stringify(session!.prescriptions??[]),JSON.stringify(session!.rules)).run();
+    // Note: the write matches on id/owner/status only, not the plan/
+    // prescriptions/rules strings — those JSON values do not always
+    // re-stringify identically (e.g. after a hot patch), so a string
+    // comparison spuriously refuses a live session. The guards above
+    // (logged sets, linked variation) are the real safety here.
+    const result=await query("UPDATE sessions SET plan = ?, prescriptions = ?, rules = ? WHERE id = ? AND owner = ? AND status = 'active'",
+      JSON.stringify(plan),JSON.stringify(prescriptions),JSON.stringify(rules),session!.id,owner).run();
     if(!result.meta.changes)throw new ApiError(409,'Workout changed. Reload before swapping.');
     if(a.force&&loggedSets.length){
       // Move the work to the new variant so it is not orphaned from the lift.

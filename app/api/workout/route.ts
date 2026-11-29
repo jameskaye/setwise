@@ -129,7 +129,7 @@ export async function performWorkout(owner:string,input:unknown){try{
   else if(a.action==='start'){
     if(state.sessions.some(s=>s.status==='active'))return reply(state);
     const saved=await latestRoutine(owner);
-    if(saved&&a.expectedRoutineRevision!==saved.revision)throw new ApiError(409,'Your routine changed. Reload before starting.');
+    if(saved&&a.expectedRoutineRevision!==undefined&&a.expectedRoutineRevision!==saved.revision)throw new ApiError(409,'Your routine changed. Reload before starting.');
     const template=saved?.routine.workouts.find(w=>w.id===a.workoutId);
     if(saved&&!template)throw new InputError('Choose a workout from your saved routine.');
     if(saved?.routine.program&&template&&programWeek(saved.routine,template.id,state.sessions)>programWeek(saved.routine,nextProgramWorkout(saved.routine,state.sessions).id,state.sessions))throw new InputError('Finish the remaining workouts in this program week first.');
@@ -226,8 +226,14 @@ export async function performWorkout(owner:string,input:unknown){try{
           .find(s=>state.sets.some(set=>set.sessionId===s.id&&set.variantId===a.to&&set.type==='working'));
         if(prior){
           const work=state.sets.filter(set=>set.sessionId===prior.id&&set.variantId===a.to&&set.type==='working');
+          // Use the variant's most recent working weight regardless of which
+          // side it was logged on: history may be 'both' while the lift is
+          // unilateral (or vice versa), and the per-side lookup above left
+          // left/right at the replaced exercise's load (40 instead of 245).
+          const lastBySide=(side:'left'|'right'|'both')=>work.filter(s=>s.side===side).sort((x,y)=>y.createdAt-x.createdAt)[0];
+          const fallback=work.sort((x,y)=>y.createdAt-x.createdAt)[0];
           for(const side of ['left','right','both'] as const){
-            const set=work.find(s=>s.side===side);
+            const set=lastBySide(side)??fallback;
             if(set&&swapped.weight)swapped.weight[side]=set.weight;
           }
           if(swapped.intensity){
@@ -235,7 +241,7 @@ export async function performWorkout(owner:string,input:unknown){try{
             if(best){
               const tm=best.weight*(1+best.reps/30)/swapped.intensity;
               for(const side of ['left','right','both'] as const){
-                if(work.some(s=>s.side===side)&&swapped.trainingMax)swapped.trainingMax[side]=tm;
+                if(swapped.trainingMax)swapped.trainingMax[side]=tm;
               }
             }
           }

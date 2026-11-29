@@ -285,4 +285,25 @@ test('linked variations keep their own training-max levels with proportional bum
  // For now, verify the chain value carries through.
  approx(lift.trainingMax.both,185.46);
 });
+test('a lift in two workouts shares one chain: work in A drives B',()=>{
+  // Regression: Lower B prescribed 150 for the Smith squat after Lower A had
+  // already moved it to 155, because the previous-session lookup was
+  // per-workout. The chain must follow the most recent performance of the
+  // lift in ANY workout of the program.
+  const r={name:'test',notes:'',constraints:[],program:{id:'cycle',lifts:[
+    {workoutId:'a',variantId:'bench',profile:'main',trainingMax:200},
+    {workoutId:'b',variantId:'bench',profile:'main',trainingMax:200}]},
+    workouts:[
+      {id:'a',exercises:[{variantId:'bench',sets:3,minReps:4,maxReps:6,targetRir:1}]},
+      {id:'b',exercises:[{variantId:'bench',sets:3,minReps:4,maxReps:6,targetRir:1}]}]};
+  const s=state();
+  const a={id:'session-a',status:'active',rules:{program:buildProgramSession(r,'a',s)},plan:['bench']};
+  s.sessions.push(a);
+  // Clear all sets at the prescribed weight in A (TM 200 -> 205).
+  // Week 1 main target is 10 reps.
+  for(let i=0;i<3;i++)log(s,a,'both',10);
+  finish(a);
+  const b=buildProgramSession(r,'b',s);
+  assert.equal(b.lifts[0].trainingMax.both,205,'B inherits the bump earned in A');
+});
 test.after(()=>rmSync(temp,{recursive:true,force:true}));

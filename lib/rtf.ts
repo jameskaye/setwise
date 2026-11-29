@@ -111,8 +111,20 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
   const template=routine.workouts.find(w=>w.id===workoutId)!;
   const week=programWeek(routine,workoutId,state.sessions);
   if(week>21)throw new Error('This workout has completed all 21 weeks. Set up a new cycle before continuing.');
-  const previous=state.sessions.filter(s=>s.status==='finished'&&s.rules.program?.id===routine.program!.id&&s.rules.program.workoutId===workoutId&&s.rules.program.advance)
-    .sort((a,b)=>b.rules.program!.week-a.rules.program!.week)[0];
+  // A lift that appears in multiple workouts (e.g. the Smith squat in Lower A
+  // and Lower B) shares one progression chain: the most recent performance of
+  // any linked variation in ANY workout of the program drives the next load.
+  // A per-workout lookup left Lower B stuck on its Nov 9 TM while Lower A had
+  // already moved the same lift to 155.
+  const priorFor=(group:string[])=>{
+    // Sessions are stored chronologically, so walk newest-first. A lift
+    // counts as present when it is in the session's program lifts — a
+    // skipped lift with no logged sets still carries its training max
+    // forward (liftOutcome holds it), so requiring working sets would
+    // drop it back to the routine seed.
+    const finished=[...state.sessions].reverse().filter(s=>s.status==='finished'&&s.rules.program?.id===routine.program!.id&&s.rules.program.advance);
+    return finished.find(s=>(s.rules.program?.lifts??[]).some(l=>group.includes(l.variantId)));
+  };
   for(const from of Object.keys(variantChoices))if(!template.exercises.some(e=>e.variantId===from))throw new Error(`"${from}" is not an exercise in this workout.`);
   const lifts=template.exercises.map(p=>{
     // Linked variants form one progression slot: any linked variation can be
@@ -152,9 +164,10 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
       // deloads keep a fixed target with no automatic increase.
       repOutTarget:!rtf&&repProgression&&!isDeload(week)?p.maxReps:null,intensity:rtf?schedule[0]:null,
       trainingMax:{},weight:{},increment:v.increment,isDeload:rtf?isDeload(week):undefined};
-    const old=previous?.rules.program?.lifts.find(l=>group.includes(l.variantId)&&l.profile===profile);
+    const prior=priorFor(group);
+    const old=prior?.rules.program?.lifts.find(l=>group.includes(l.variantId)&&l.profile===profile);
     for(const side of (v.unilateral?['left','right']:['both']) as Side[]){
-      const outcome=old&&previous?liftOutcome(previous,old,side,state.sets):undefined;
+      const outcome=old&&prior?liftOutcome(prior,old,side,state.sets):undefined;
       if(rtf){
         // Normalize the previous outcome into primary-variant units, then
         // scale to the chosen variation. A training-max override still raises
@@ -171,9 +184,10 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
         // Accessories progress between completed sessions, never from a guessed RIR.
         // Ignore deloads when choosing their next normal working load. Linked
         // variations share the slot, so the most recent session performing any
-        // of them drives the next load.
-        const prior=state.sessions.filter(s=>s.status==='finished'&&s.rules.program?.id===routine.program!.id&&s.rules.program.workoutId===workoutId&&!isDeload(s.rules.program.week)&&s.rules.program.advance)
-          .sort((a,b)=>b.rules.program!.week-a.rules.program!.week).find(s=>group.some(id=>workingSets(s,id,side,state.sets).length));
+        // of them drives the next load — in any workout of the program, so a
+        // lift that appears in two workouts shares one chain.
+        const prior=[...state.sessions].reverse().filter(s=>s.status==='finished'&&s.rules.program?.id===routine.program!.id&&!isDeload(s.rules.program.week)&&s.rules.program.advance)
+          .find(s=>group.some(id=>workingSets(s,id,side,state.sets).length));
         const performedId=prior?group.find(id=>workingSets(prior,id,side,state.sets).length):undefined;
         const work=prior&&performedId?workingSets(prior,performedId,side,state.sets):[];
         const oldLift=prior?.rules.program?.lifts.find(l=>l.variantId===performedId);

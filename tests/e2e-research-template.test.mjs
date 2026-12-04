@@ -14,7 +14,7 @@ test('e2e: research-template weekly dose, Friday contrast, bench isolation', asy
     const post = (a) => h.call('/api/workout', cookie, a);
     const active = async () => (await read()).sessions.find(s => s.status === 'active');
 
-    const {routine} = JSON.parse(readFileSync('/tmp/routine-research.json', 'utf8'));
+    const {routine} = JSON.parse(readFileSync(new URL('./fixtures/routine-research.json', import.meta.url), 'utf8'));
 
     // --- Weekly dose, computed from the saved routine itself. ---
     const lifts = routine.program.lifts;

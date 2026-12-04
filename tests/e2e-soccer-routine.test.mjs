@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import {accountHarness} from './account-harness.mjs';
 
 // End-to-end: the real research-template routine (built from
-// /tmp/routine-research.json) saves cleanly, starts all four workouts with
+// tests/fixtures/routine-research.json, a snapshot of the production
+// routine) saves cleanly, starts all four workouts with
 // the right prescriptions, and the bench TM is not inflated by any link.
 test('e2e: real research-template routine saves and prescribes correctly', async () => {
   const h = await accountHarness();
@@ -54,7 +55,7 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     for (const [id, name, uni, load, inc, min, max, sets] of variants)
       assert.equal((await mk(id, name, uni, load, inc, min, max, sets)).status, 200, `create ${id}`);
 
-    const {routine} = JSON.parse(readFileSync('/tmp/routine-research.json', 'utf8'));
+    const {routine} = JSON.parse(readFileSync(new URL('./fixtures/routine-research.json', import.meta.url), 'utf8'));
     // The test DB starts at week 1, so the block starts at week 1 here.
     routine.program.athleticBlock.startWeek = 1;
     const save = await post({action:'save_routine', requestId:crypto.randomUUID(), expectedRevision:0, reason:'research template e2e', routine});
@@ -112,7 +113,7 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     // trap-bar 4x3 (12) + broad 3x3 (9) + skater 2x3/side (12) = 33.
     sid = await startWorkout('lower-b', 'Lower Body B');
     s = await active();
-    assert.deepEqual(s.plan, ['program-trap-bar-jump','program-broad-jump','program-bulgarian-split-squat','program-accel-sprint','program-cod-drill','program-skater-bound','program-lateral-lunge','program-single-leg-balance'], 'Lower B order matches the template');
+    assert.deepEqual(s.plan, ['program-accel-sprint','program-cod-drill','program-trap-bar-jump','program-broad-jump','program-skater-bound','program-bulgarian-split-squat','program-lateral-lunge','program-single-leg-balance'], 'Lower B order matches the template (sprints/COD first, when fresh)');
     lifts = await liftsOf();
     assert.equal(lifts['program-trap-bar-jump'].weight.both, 0, 'trap-bar jump is bodyweight/loaded jump, no TM');
     assert.equal(lifts['program-trap-bar-jump'].sets, 2, 'weeks 1-2 reduced plyo volume');

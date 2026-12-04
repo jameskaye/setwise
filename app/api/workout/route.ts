@@ -5,11 +5,24 @@ import {saveRoutineSchema,supersetsSchema} from '@/lib/routine';
 import {buildProgramSession,programWeek,nextProgramWorkout,roundLoad} from '@/lib/rtf';
 import {database,query,initialize,snapshot} from '@/db/store';
 import {interpretCoach,recommend} from '@/lib/coach';
+import {metricById,metricForVariant,derivedMetricForVariant} from '@/lib/metrics';
 import type {LoggedSet} from '@/lib/model';
 export const dynamic='force-dynamic';
 const id=z.string().min(1).max(180), num=z.number().finite();
 export const actionSchema=z.discriminatedUnion('action',[
- z.object({action:z.literal('log'),id:id,sessionId:id,variantId:id,weight:num.min(0).max(2000),reps:num.int().min(0).max(100),rir:num.int().min(0).max(3).nullable(),side:z.enum(['left','right','both']),type:z.enum(['working','warmup','backoff','drop']),painLocation:z.string().max(100),painSeverity:num.int().min(0).max(10),note:z.string().max(1000)}),
+ z.object({action:z.literal('log'),id:id,sessionId:id,variantId:id,weight:num.min(0).max(2000),reps:num.int().min(0).max(100),rir:num.int().min(0).max(3).nullable(),side:z.enum(['left','right','both']),type:z.enum(['working','warmup','backoff','drop']),painLocation:z.string().max(100),painSeverity:num.int().min(0).max(10),note:z.string().max(1000),
+   // Optional measured performance for this set (e.g. best jump height in
+   // inches, sprint time in seconds). Recorded as a metric attempt linked
+   // to the set; formal=true marks a test rather than a training rep.
+   measure:num.min(0).max(10000).optional(),timingMethod:z.enum(['hand','electronic']).optional(),formal:z.boolean().optional()}),
+ // Record one athletic performance attempt (jump, sprint, shuttle, bound,
+ // body weight). Baselines come only from formal test attempts; hand-timed
+ // and electronic sprint times are never compared directly.
+ z.object({action:z.literal('record_metric'),id:id,metricId:id,value:num.min(0).max(10000),unit:z.enum(['in','s','lb']),timingMethod:z.enum(['hand','electronic']).optional(),formal:z.boolean().optional(),side:z.enum(['left','right','both']).optional(),note:z.string().max(1000).optional(),sessionId:id.optional(),setId:id.optional()}),
+ // Pre-workout readiness check-in: 0–10 discomfort/fatigue and readiness
+ // for explosive training. Stored on the session's rules so it travels with
+ // the workout and can be reviewed against next-day symptoms.
+ z.object({action:z.literal('readiness'),sessionId:id,ankle:num.int().min(0).max(10),patellar:num.int().min(0).max(10),adductor:num.int().min(0).max(10),fatigue:num.int().min(0).max(10),readiness:num.int().min(0).max(10),note:z.string().max(1000).optional()}),
  saveRoutineSchema.extend({action:z.literal('save_routine')}),
  z.object({action:z.literal('supersets'),sessionId:id,supersets:supersetsSchema,expectedSupersets:supersetsSchema}),
  z.object({action:z.literal('undo'),setId:id,sessionId:id}),
@@ -74,11 +87,40 @@ export async function performWorkout(owner:string,input:unknown){try{
     if(before.program&&a.weight===0&&session!.rules.program?.lifts.find(l=>l.variantId===v.id)?.intensity)throw new InputError('Choose a positive working weight for this lift.');
     const set:LoggedSet={...a,createdAt:Math.max(now,...state.sets.filter(s=>s.sessionId===session!.id).map(s=>s.createdAt+1)),suggestedWeight:before.weight,suggestedReps:before.reps};
     const next=recommend(v,session!,[...state.sets,set],a.side,'working',now);
+    // Measured performance rides along with the set: a jump height, sprint
+    // time, or bound distance becomes a metric attempt linked to this set,
+    // and a front squat set also records its Epley estimated 1RM.
+    const metricWrites=[];
+    const mapped=metricForVariant(a.variantId);
+    if(a.measure!==undefined&&mapped&&a.type==='working'){
+      metricWrites.push(query('INSERT OR IGNORE INTO metric_attempts (id,owner,metric_id,session_id,set_id,created_at,value,unit,timing_method,formal,side,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',a.id+'-metric',owner,mapped.metricId,a.sessionId,a.id,set.createdAt,a.measure,mapped.unit,a.timingMethod??null,a.formal?1:0,a.side,a.note));
+    }
+    const derived=derivedMetricForVariant(a.variantId);
+    if(derived&&a.type==='working'&&a.weight>0&&a.reps>0){
+      metricWrites.push(query('INSERT OR IGNORE INTO metric_attempts (id,owner,metric_id,session_id,set_id,created_at,value,unit,timing_method,formal,side,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',a.id+'-e1rm',owner,derived.metricId,a.sessionId,a.id,set.createdAt,derived.compute(a.weight,a.reps),derived.unit,null,0,a.side,''));
+    }
     const result=await database().batch([
       query("INSERT OR IGNORE INTO sets (id,owner,session_id,variant_id,created_at,weight,reps,rir,side,type,pain_location,pain_severity,note,suggested_weight,suggested_reps) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ? AND owner = ? AND status = 'active' AND rules = ?) AND (SELECT COUNT(*) FROM sets WHERE session_id = ? AND owner = ?) = ?",a.id,owner,a.sessionId,a.variantId,set.createdAt,a.weight,a.reps,a.rir,a.side,a.type,a.painLocation,a.painSeverity,a.note,before.weight,before.reps,a.sessionId,owner,JSON.stringify(session!.rules),a.sessionId,owner,state.sets.filter(s=>s.sessionId===a.sessionId).length),
-      query('INSERT OR IGNORE INTO progressions (id,owner,session_id,set_id,variant_id,created_at,recommendation) SELECT ?,?,?,?,?,?,? WHERE changes() > 0',a.id+'-next',owner,a.sessionId,a.id,a.variantId,set.createdAt,JSON.stringify(next))
+      query('INSERT OR IGNORE INTO progressions (id,owner,session_id,set_id,variant_id,created_at,recommendation) SELECT ?,?,?,?,?,?,? WHERE changes() > 0',a.id+'-next',owner,a.sessionId,a.id,a.variantId,set.createdAt,JSON.stringify(next)),
+      ...metricWrites,
     ]);
     if(!result[0].meta.changes)throw new ApiError(409,'Workout changed while saving. Reload and retry the same set.');
+  } else if(a.action==='record_metric'){
+    const def=metricById(a.metricId);
+    if(!def)throw new InputError('Unknown performance metric.');
+    if(def.unit!==a.unit)throw new InputError(`Record ${def.name} in ${def.unit}.`);
+    if(a.sessionId&&!state.sessions.some(s=>s.id===a.sessionId))throw new InputError('Session not found.');
+    if(a.setId&&!state.sets.some(s=>s.id===a.setId))throw new InputError('Set not found.');
+    // Hand-timed sprint times are never silently compared with electronic
+    // ones: the timing method is stored with every attempt and the summary
+    // keeps them distinguishable.
+    await query('INSERT OR IGNORE INTO metric_attempts (id,owner,metric_id,session_id,set_id,created_at,value,unit,timing_method,formal,side,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',a.id,owner,a.metricId,a.sessionId??null,a.setId??null,now,a.value,a.unit,a.timingMethod??null,a.formal?1:0,a.side??'both',a.note??'').run();
+  } else if(a.action==='readiness'){
+    // Stored on the session so it travels with the workout; worsening
+    // symptoms the next day are reviewed against this check-in.
+    const rules={...session!.rules,readiness:{at:now,ankle:a.ankle,patellar:a.patellar,adductor:a.adductor,fatigue:a.fatigue,readiness:a.readiness,note:a.note??''}};
+    const result=await query("UPDATE sessions SET rules = ? WHERE id = ? AND owner = ? AND status = 'active'",JSON.stringify(rules),session!.id,owner).run();
+    if(!result.meta.changes)throw new ApiError(409,'Workout changed. Reload before saving your check-in.');
   } else if(a.action==='undo'){
     const latest=state.sets.filter(s=>s.sessionId===a.sessionId).sort((a,b)=>b.createdAt-a.createdAt)[0];
     if(!latest||latest.id!==a.setId)throw new InputError('Only the latest set in this workout can be undone.');
@@ -143,7 +185,7 @@ export async function performWorkout(owner:string,input:unknown){try{
       if(to!==from&&!(ex.linkedVariants??[]).includes(to))throw new InputError(`"${state.variants.find(v=>v.id===to)!.name}" is not a linked variation of "${state.variants.find(v=>v.id===from)!.name}".`);
     }
     const program=template&&saved?buildProgramSession(saved.routine,template.id,state,choices):undefined;
-    const rules={...(template?.timeLimitMinutes?{deadline:now+template.timeLimitMinutes*60000}:{}),...(program?{program}:{}),...(template?.supersets?{supersets:template.supersets}:{})};
+    const rules={...(template?.timeLimitMinutes?{deadline:now+template.timeLimitMinutes*60000}:{}),...(program?{program}:{}),...(template?.supersets?{supersets:template.supersets}:{}),...(template?.contrast?{contrast:template.contrast}:{})};
     const context=template?[template.notes,saved!.routine.notes,...saved!.routine.constraints].filter(Boolean).join('\n'):'';
     await query('INSERT OR IGNORE INTO sessions (id,owner,name,started_at,ended_at,status,notes,plan,rules,prescriptions,routine_revision) VALUES (?,?,?,?,?,?,?,?,?,?,?)',a.id,owner,template?.name??a.name,now,null,'active',context,JSON.stringify(template?template.exercises.map(e=>choices[e.variantId]??e.variantId):a.plan),JSON.stringify(rules),JSON.stringify(template?template.exercises.map(e=>({...e,variantId:choices[e.variantId]??e.variantId})):[]),saved?.revision??null).run();
   } else if(a.action==='supersets'){

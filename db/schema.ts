@@ -17,4 +17,11 @@ export const sets = sqliteTable('sets', {
 export const coachMessages = sqliteTable('coach_messages', { id:text('id').primaryKey(), owner:text('owner').notNull(), sessionId:text('session_id').notNull().references(()=>sessions.id), createdAt:integer('created_at').notNull(), message:text('message').notNull(), response:text('response').notNull(),requestPayload:text('request_payload') },t=>[index('idx_coach_owner_session').on(t.owner,t.sessionId)]);
 export const progressions = sqliteTable('progressions', {id:text('id').primaryKey(), owner:text('owner').notNull(), sessionId:text('session_id').notNull().references(()=>sessions.id), setId:text('set_id').notNull().references(()=>sets.id), variantId:text('variant_id').notNull().references(()=>variants.id), createdAt:integer('created_at').notNull(), recommendation:text('recommendation').notNull()},t=>[index('idx_progressions_owner_variant').on(t.owner,t.variantId,t.createdAt)]);
 
+export const metricAttempts = sqliteTable('metric_attempts', {
+  id:text('id').primaryKey(), owner:text('owner').notNull(), metricId:text('metric_id').notNull(),
+  sessionId:text('session_id'), setId:text('set_id'), createdAt:integer('created_at').notNull(),
+  value:real('value').notNull(), unit:text('unit').notNull(), timingMethod:text('timing_method'),
+  formal:integer('formal').notNull().default(0), side:text('side').notNull().default('both'), note:text('note').notNull().default(''),
+},t=>[index('idx_metric_attempts_owner_metric').on(t.owner,t.metricId,t.createdAt),index('idx_metric_attempts_owner_session').on(t.owner,t.sessionId)]);
+
 export const privateAccounts=sqliteTable('private_accounts',{owner:text('owner').primaryKey(),slot:text('slot').notNull().unique(),name:text('name').notNull(),keyHash:text('key_hash').notNull().unique(),sessionVersion:integer('session_version').notNull().default(1),createdAt:integer('created_at').notNull()});

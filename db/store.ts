@@ -1,11 +1,17 @@
 import {env} from 'cloudflare:workers';
 import {starterExercises, type Snapshot} from '@/lib/model';
+import {summarizeAllMetrics} from '@/lib/metrics';
 import {latestRoutine} from './routine-store';
 import {accountInfo} from '@/lib/accounts';
 export function database(){if(!env.DB)throw new Error('Workout storage is unavailable');return env.DB;}
 export function query(sql:string,...values:unknown[]){return database().prepare(sql).bind(...values);}
 const camel=(r:Record<string,unknown>)=>Object.fromEntries(Object.entries(r).filter(([k])=>k!=='owner').map(([k,v])=>[k.replace(/_([a-z])/g,(_,c)=>c.toUpperCase()),v]));
 export async function initialize(owner:string){
+  // New tables are created lazily: cf-deploy uploads the worker only and
+  // never runs D1 migrations, so the app must create its own tables.
+  await query(`CREATE TABLE IF NOT EXISTS metric_attempts (id text PRIMARY KEY NOT NULL, owner text NOT NULL, metric_id text NOT NULL, session_id text, set_id text, created_at integer NOT NULL, value real NOT NULL, unit text NOT NULL, timing_method text, formal integer NOT NULL DEFAULT 0, side text NOT NULL DEFAULT 'both', note text NOT NULL DEFAULT '')`).run();
+  await query(`CREATE INDEX IF NOT EXISTS idx_metric_attempts_owner_metric ON metric_attempts (owner,metric_id,created_at)`).run();
+  await query(`CREATE INDEX IF NOT EXISTS idx_metric_attempts_owner_session ON metric_attempts (owner,session_id)`).run();
   if(await query('SELECT owner FROM profiles WHERE owner = ?',owner).first())return;
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(owner)))).map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,24);
   const p=`seed-${hash}-`,now=Date.now();
@@ -17,8 +23,9 @@ export async function initialize(owner:string){
   await database().batch(q);
 }
 export async function snapshot(owner:string):Promise<Snapshot>{
-  const names=['exercises','variants','sessions','sets','coach_messages','progressions'];
+  const names=['exercises','variants','sessions','sets','coach_messages','progressions','metric_attempts'];
   const rows=await database().batch(names.map(name=>query(`SELECT * FROM ${name} WHERE owner = ?`,owner)));
-  const [exercises,variants,sessions,sets,messages,progressions]=rows.map(r=>r.results.map(x=>camel(x as Record<string,unknown>)));
-  return {account:await accountInfo(owner),exercises,variants,sessions:sessions.map(s=>({...s,plan:JSON.parse(s.plan as string),rules:JSON.parse(s.rules as string),prescriptions:JSON.parse((s.prescriptions as string)||'[]')})),sets,messages,progressions:progressions.map(p=>({...p,recommendation:JSON.parse(p.recommendation as string)})),routine:await latestRoutine(owner)} as unknown as Snapshot;
+  const [exercises,variants,sessions,sets,messages,progressions,metricAttempts]=rows.map(r=>r.results.map(x=>camel(x as Record<string,unknown>)));
+  const attempts=(metricAttempts as any[]).map(a=>({...a,formal:!!a.formal}));
+  return {account:await accountInfo(owner),exercises,variants,sessions:sessions.map(s=>({...s,plan:JSON.parse(s.plan as string),rules:JSON.parse(s.rules as string),prescriptions:JSON.parse((s.prescriptions as string)||'[]')})),sets,messages,progressions:progressions.map(p=>({...p,recommendation:JSON.parse(p.recommendation as string)})),metricAttempts:attempts,metricSummaries:summarizeAllMetrics(attempts as any),routine:await latestRoutine(owner)} as unknown as Snapshot;
 }

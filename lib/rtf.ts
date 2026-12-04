@@ -1,5 +1,6 @@
 import type {LoggedSet, Recommendation, Session, Side, Snapshot, Variant} from './model';
 import type {Routine} from './routine';
+import {metricForVariant} from './metrics';
 import {coversSide} from './set-sides';
 
 // Transcribed from the supplied SBS Setup rows 4 and 9. Deload overrides are
@@ -19,9 +20,26 @@ export function rtfAdjustment(reps:number,target:number){
   return delta<=-2?-.05:delta===-1?-.02:delta===0?0:delta>=5?.03:delta*.005;
 }
 export const isDeload=(week:number)=>week%7===0;
+/** Athletic training block week for a workout: blockWeek = programWeek -
+ * startWeek + 1. The 8-week soccer block starts at the SBS week when the
+ * lower-body workouts were rebuilt, so block week 5 (deload) lands on an
+ * SBS deload week too. */
+export function athleticBlockWeek(routine:Routine,workoutId:string,sessions:Session[]){
+  const block=routine.program?.athleticBlock;
+  if(!block)return null;
+  return Math.max(1,programWeek(routine,workoutId,sessions)-block.startWeek+1);
+}
+export function isAthleticDeload(routine:Routine,workoutId:string,sessions:Session[]){
+  const block=routine.program?.athleticBlock;
+  const bw=athleticBlockWeek(routine,workoutId,sessions);
+  if(!block||bw===null)return false;
+  return ((bw-1)%block.length)+1===block.deloadWeek;
+}
+export type AthleticProfile='athletic'|'plyometric'|'sprint'|'isometric';
+export type ProgramProfile='main'|'auxiliary'|'accessory'|'controlled'|AthleticProfile;
 export const roundLoad=(load:number,step:number)=>Math.round((load+1e-9)/step)*step;
 export interface ProgramLift {
-  modified?:boolean;variantId:string; profile:'main'|'auxiliary'|'accessory'|'controlled';
+  modified?:boolean;variantId:string; profile:ProgramProfile;
   sets:number; reps:number; maxReps:number; repOutTarget:number|null;
   intensity:number|null; trainingMax:Partial<Record<Side,number>>;
   weight:Partial<Record<Side,number>>; increment:number; isDeload?:boolean;
@@ -56,6 +74,22 @@ function accessoryOutcome(session:Session,lift:ProgramLift,side:Side,sets:Logged
       :`Final set ${work.at(-1)!.reps} / ${lift.repOutTarget}: target not reached, load held.`};
 }
 export function liftOutcome(session:Session,lift:ProgramLift,side:Side,sets:LoggedSet[]){
+  // Athletic performance work never auto-progresses load or volume.
+  // Plyometrics and sprints progress through measured performance (jump
+  // height/distance, sprint times), never by adding reps or sets. Isometric
+  // holds progress through duration, computed in buildProgramSession.
+  if(lift.profile==='plyometric'||lift.profile==='sprint'){
+    const work=workingSets(session,lift.variantId,side,sets);
+    const complete=work.length===lift.sets;
+    return {trainingMax:undefined,adjustment:0,valid:complete,load:0,
+      reason:complete?'Performance work complete. Progress is measured by jump height, distance, or sprint time — not by adding volume.':'Incomplete: no automatic progression.'};
+  }
+  if(lift.profile==='isometric'){
+    const work=workingSets(session,lift.variantId,side,sets);
+    const complete=work.length===lift.sets&&work.every(s=>s.reps>=lift.reps);
+    return {trainingMax:undefined,adjustment:0,valid:complete,load:0,
+      reason:complete?`All sets held ${lift.reps}s: hold duration +5s next session.`:'Hold target not met: duration held.'};
+  }
   if(lift.profile==='accessory'||lift.profile==='controlled')return accessoryOutcome(session,lift,side,sets);
   const work=workingSets(session,lift.variantId,side,sets);
   const prescribed=lift.weight[side];
@@ -111,6 +145,11 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
   const template=routine.workouts.find(w=>w.id===workoutId)!;
   const week=programWeek(routine,workoutId,state.sessions);
   if(week>21)throw new Error('This workout has completed all 21 weeks. Set up a new cycle before continuing.');
+  // Athletic block position (null when this workout is not in the block).
+  // Weeks 1–2 run reduced plyometric volume while tolerance is established;
+  // the block deload (week 5) cuts volume ~35% with no progression.
+  const blockWeek=athleticBlockWeek(routine,workoutId,state.sessions);
+  const blockDeload=isAthleticDeload(routine,workoutId,state.sessions);
   // A lift that appears in multiple workouts (e.g. the Smith squat in Lower A
   // and Lower B) shares one progression chain: the most recent performance of
   // any linked variation in ANY workout of the program drives the next load.
@@ -152,23 +191,48 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
       return s!==undefined&&ref!==undefined&&ref!==0?s/ref:1;
     };
     const rtf=profile==='main'||profile==='auxiliary';
+    const athletic=profile==='athletic';
+    const performance=profile==='plyometric'||profile==='sprint';
+    const isometric=profile==='isometric';
     // Accessories and controlled lifts share rep-range progression: work sets
     // at the bottom of the range, last set rep-out at the top, +1 increment
     // when the target is reached on a clean session.
     const repProgression=profile==='accessory'||profile==='controlled';
     const schedule=(profile==='main'?RTF_MAIN:RTF_AUXILIARY)[week-1];
-    const lift:ProgramLift={variantId:v.id,profile,sets:rtf?p.sets:isDeload(week)?Math.max(1,Math.ceil(p.sets/2)):p.sets,
+    // Athletic lifts deload on the block calendar (week 5), not the SBS
+    // calendar; strength work keeps its intensity and loses ~35% of its
+    // sets, plyometrics lose a set, and nothing progresses that week.
+    const deloadWeek=athletic||performance||isometric?blockDeload:isDeload(week);
+    const deloadSets=(n:number)=>Math.max(1,Math.ceil(n*.65));
+    const liftSets=athletic||performance||isometric
+      ?(deloadWeek?deloadSets(p.sets):performance&&blockWeek!==null&&blockWeek<=2?Math.min(2,p.sets):p.sets)
+      :rtf?p.sets:isDeload(week)?Math.max(1,Math.ceil(p.sets/2)):p.sets;
+    const lift:ProgramLift={variantId:v.id,profile,sets:liftSets,
       reps:rtf?(isDeload(week)?schedule[1]:schedule[2]):p.minReps,maxReps:rtf?(isDeload(week)?schedule[1]:schedule[2]):p.maxReps,
       // Main/auxiliary use straight sets (no rep-out); accessories and
       // controlled lifts get a last-set rep-out at the top of their range;
-      // deloads keep a fixed target with no automatic increase.
-      repOutTarget:!rtf&&repProgression&&!isDeload(week)?p.maxReps:null,intensity:rtf?schedule[0]:null,
-      trainingMax:{},weight:{},increment:v.increment,isDeload:rtf?isDeload(week):undefined};
+      // deloads keep a fixed target with no automatic increase. Athletic
+      // strength uses a fixed intensity from the lift config, not the SBS
+      // tables, and progresses +1 increment only when every set is clean
+      // at the target with good speed (see liftOutcome's RTF branch).
+      repOutTarget:!rtf&&repProgression&&!isDeload(week)?p.maxReps:null,
+      intensity:rtf?schedule[0]:athletic?config?.intensity??0.8:null,
+      trainingMax:{},weight:{},increment:v.increment,isDeload:athletic||performance||isometric?blockDeload:rtf?isDeload(week):undefined};
     const prior=priorFor(group);
     const old=prior?.rules.program?.lifts.find(l=>group.includes(l.variantId)&&l.profile===profile);
+    if(isometric){
+      // Hold duration progresses +5s when the previous session completed
+      // every set at the target hold on a clean session; otherwise it holds.
+      // A deload shortens the hold instead of adding volume.
+      const sides=(v.unilateral?['left','right']:['both']) as Side[];
+      const completed=prior&&old&&sides.every(side=>liftOutcome(prior,old,side,state.sets).valid);
+      if(completed&&old)lift.reps=Math.min(old.reps+5,60);
+      if(deloadWeek)lift.reps=Math.max(10,Math.round(lift.reps*.65));
+      lift.maxReps=lift.reps;
+    }
     for(const side of (v.unilateral?['left','right']:['both']) as Side[]){
       const outcome=old&&prior?liftOutcome(prior,old,side,state.sets):undefined;
-      if(rtf){
+      if(rtf||athletic){
         // Normalize the previous outcome into primary-variant units, then
         // scale to the chosen variation. A training-max override still raises
         // the floor for its own variation only; automatic adjustments (up and
@@ -180,6 +244,11 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
         const floor=slotConfigs.find(l=>l.variantId===chosenId)?.trainingMaxOverride;
         if(floor!==undefined)tm=tm===undefined?floor:Math.max(tm,floor);
         if(tm){lift.trainingMax[side]=tm;lift.weight[side]=roundLoad(tm*lift.intensity!,v.increment);}
+      }else if(performance||isometric){
+        // Bodyweight performance work: no load, no training max. The value
+        // that matters (jump height, sprint time, hold duration) is recorded
+        // as a metric attempt alongside the set.
+        lift.weight[side]=0;
       }else{
         // Accessories progress between completed sessions, never from a guessed RIR.
         // Ignore deloads when choosing their next normal working load. Linked
@@ -218,11 +287,28 @@ export function programRecommendation(v:Variant,session:Session,sets:LoggedSet[]
   const work=workingSets(session,v.id,side,sets),count=work.length;
   const weight=work.at(-1)?.weight??lift.weight[side]??null;
   const final=lift.repOutTarget!==null&&count===lift.sets-1;
-  const base={min:lift.reps,max:lift.maxReps,targetRir:0,profile:lift.profile,reps:final?lift.repOutTarget!:lift.reps,weight,status:'ready' as Recommendation['status'],label:final?'Final set · rep out':isDeload(program.week)?'Deload set':'Prescribed set',program:true,repOut:final};
+  const bodyweight=lift.profile==='plyometric'||lift.profile==='sprint'||lift.profile==='isometric';
+  const base={min:lift.reps,max:lift.maxReps,targetRir:0,profile:lift.profile,bodyweight,measureUnit:undefined as 'in'|'s'|undefined,measureLabel:undefined as string|undefined,reps:final?lift.repOutTarget!:lift.reps,weight:bodyweight?0:weight,status:'ready' as Recommendation['status'],label:final?'Final set · rep out':isDeload(program.week)?'Deload set':'Prescribed set',program:true,repOut:final};
   if(type==='warmup')return {...base,weight:weight===null?null:roundLoad(weight*.55,lift.increment),label:'Warmup',repOut:false,reason:'Light rehearsal. Warmups do not affect the program.'};
   if(type!=='working')return {...base,status:'pause',label:'Use working sets',reason:'Use Working for the prescribed sets; only completed working sets drive progression.'};
   if(count>=lift.sets)return {...base,status:'complete',label:'Target complete',reason:liftOutcome(session,lift,side,sets).reason};
-  if(session.rules.easy)return {...base,repOut:false,weight:weight===null?null:roundLoad(weight*.9,lift.increment),reps:lift.reps,label:'Easy workout',reason:'Rep-out progression is held for this modified workout. Keep the effort comfortable.'};
+  if(session.rules.easy)return {...base,repOut:false,weight:bodyweight?0:weight===null?null:roundLoad(weight*.9,lift.increment),reps:lift.reps,label:'Easy workout',reason:'Rep-out progression is held for this modified workout. Keep the effort comfortable.'};
+  // Athletic performance work: the reason carries the execution standard,
+  // not a load target. Plyometrics and sprints are judged on measured
+  // performance and landing quality; the set ends if performance drops ~10%.
+  // Bodyweight strength work without a measured metric (e.g. Nordic curls)
+  // uses the same no-load-progression rule with eccentric control instead.
+  if(lift.profile==='plyometric'){
+    const mapped=metricForVariant(v.id);
+    return {...base,status:'ready',measureUnit:mapped?.unit,measureLabel:mapped?.label,reason:mapped
+      ?`Bodyweight · ${lift.sets} sets of ${lift.reps} max-effort reps. Reset fully between reps and stop the set if jump height or distance drops noticeably (~10%) from your best. Record your best with the set.`
+      :`Bodyweight · ${lift.sets} sets of ${lift.reps} reps. Controlled eccentric, no uncontrolled collapse; reduce assistance before adding volume. Load never increases automatically — progress by reducing assistance.`};
+  }
+  if(lift.profile==='sprint')return {...base,status:'ready',measureUnit:'s',measureLabel:'Time (s)',reason:`${lift.sets} max or near-max efforts. Full recovery between efforts — this is speed work, not conditioning. Record each time; hand-timed and electronic times are tracked separately.`};
+  if(lift.profile==='isometric')return {...base,status:'ready',reason:`Bodyweight · ${lift.sets} sets of a ${lift.reps}s hold${v.unilateral?' per side':''}. Progress the hold by 5s when every set is completed cleanly; progress leverage only after duration is solid.`};
+  if(lift.profile==='athletic')return {...base,status:weight===null?'calibrate':'ready',reason:weight===null?
+    `Choose a familiar load for ${lift.reps} reps at RPE 7–8. The first working set anchors this lift.`:
+    `Week ${program.week}: ${lift.sets} sets of ${lift.reps} reps at RPE 7–8 (${Math.round((lift.intensity??0)*100)}% of training max). Controlled eccentric, maximum intended concentric speed, no grinding reps. Complete all ${lift.sets} sets cleanly with ~2 reps in reserve to add ${lift.increment} lbs next week.`};
   return {...base,status:weight===null?'calibrate':'ready',reason:weight===null?
     `Choose a familiar light working load. The first working set anchors this side's load; ${lift.repOutTarget===null?'build clean reps.':'the final set is your rep-out set.'}`:
     final?`Aim to match or beat ${lift.repOutTarget} clean reps. Stop when another full rep with good form is not possible. Record actual reps; RIR is not required.`:

@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const temp=mkdtempSync(join(tmpdir(),'setwise-rtf-'));
 await build({entryPoints:['lib/rtf.ts','lib/coach.ts'],bundle:true,platform:'node',format:'esm',outdir:temp});
-const {RTF_MAIN,RTF_AUXILIARY,rtfAdjustment,buildProgramSession,liftOutcome,programWeek}=await import(pathToFileURL(join(temp,'rtf.js')));
+const {RTF_MAIN,RTF_AUXILIARY,rtfAdjustment,buildProgramSession,liftOutcome,programWeek,athleticBlockWeek,isAthleticDeload}=await import(pathToFileURL(join(temp,'rtf.js')));
 const {recommend}=await import(pathToFileURL(join(temp,'coach.js')));
 const variant={id:'bench',name:'Bench',unilateral:0,increment:5,minReps:4,maxReps:6,defaultSets:3};
 const routine={name:'test',notes:'',constraints:[],program:{id:'cycle',lifts:[{workoutId:'a',variantId:'bench',profile:'main',trainingMax:250}]},workouts:[{id:'a',exercises:[{variantId:'bench',sets:3,minReps:4,maxReps:6,targetRir:1}]}]};
@@ -306,4 +306,88 @@ test('a lift in two workouts shares one chain: work in A drives B',()=>{
   const b=buildProgramSession(r,'b',s);
   assert.equal(b.lifts[0].trainingMax.both,205,'B inherits the bump earned in A');
 });
+test('athletic front squat uses a fixed intensity and TM, not the SBS tables',()=>{
+  const fs={id:'front-squat',name:'Front squat',unilateral:0,increment:5,minReps:3,maxReps:3,defaultSets:4};
+  const vj={id:'vert-jump',name:'Standing vertical jump',unilateral:0,increment:5,minReps:3,maxReps:3,defaultSets:4};
+  const r={name:'test',notes:'',constraints:[],program:{id:'cycle',athleticBlock:{startWeek:1,length:8,deloadWeek:5},lifts:[
+    {workoutId:'la',variantId:'front-squat',profile:'athletic',trainingMax:255,intensity:0.8},
+    {workoutId:'la',variantId:'vert-jump',profile:'plyometric'}]},
+    workouts:[{id:'la',exercises:[{variantId:'front-squat',sets:4,minReps:3,maxReps:3,targetRir:2},{variantId:'vert-jump',sets:4,minReps:3,maxReps:3,targetRir:0}]}]};
+  const s={variants:[fs,vj],sessions:[],sets:[]};
+  const session={id:'s1',status:'active',rules:{program:buildProgramSession(r,'la',s)},plan:['front-squat','vert-jump']};
+  const lift=session.rules.program.lifts.find(l=>l.variantId==='front-squat');
+  assert.equal(lift.trainingMax.both,255,'TM seeded from real performance (235x3 / 225x4)');
+  assert.equal(lift.weight.both,205,'80% of 255 for triples');
+  assert.equal(lift.sets,4,'fixed 4 sets, not the SBS table');
+  assert.equal(lift.reps,3,'fixed 3 reps');
+  assert.equal(lift.intensity,0.8);
+  const jump=session.rules.program.lifts.find(l=>l.variantId==='vert-jump');
+  assert.equal(jump.weight.both,0,'plyometric is bodyweight');
+  assert.equal(jump.trainingMax.both,undefined,'plyometric has no TM');
+  assert.equal(jump.sets,2,'weeks 1-2 run reduced plyometric volume (2 sets)');
+});
+
+test('athletic block deload at week 5 cuts volume and holds progression',()=>{
+  const fs={id:'front-squat',name:'Front squat',unilateral:0,increment:5,minReps:3,maxReps:3,defaultSets:4};
+  const vj={id:'vert-jump',name:'Standing vertical jump',unilateral:0,increment:5,minReps:3,maxReps:3,defaultSets:4};
+  const r={name:'test',notes:'',constraints:[],program:{id:'cycle',athleticBlock:{startWeek:1,length:8,deloadWeek:5},lifts:[
+    {workoutId:'la',variantId:'front-squat',profile:'athletic',trainingMax:255,intensity:0.8},
+    {workoutId:'la',variantId:'vert-jump',profile:'plyometric'}]},
+    workouts:[{id:'la',exercises:[{variantId:'front-squat',sets:4,minReps:3,maxReps:3,targetRir:2},{variantId:'vert-jump',sets:4,minReps:3,maxReps:3,targetRir:0}]}]};
+  const s={variants:[fs,vj],sessions:[],sets:[]};
+  // Advance four weeks (finish a session each week with working sets).
+  for(let w=0;w<4;w++){
+    const session={id:'s'+w,status:'active',rules:{program:buildProgramSession(r,'la',s)},plan:['front-squat','vert-jump']};
+    s.sessions.push(session);
+    const prescribed=session.rules.program.lifts.find(l=>l.variantId==='front-squat').weight.both;
+    for(let i=0;i<4;i++)s.sets.push({id:`set-${w}-${i}`,sessionId:session.id,variantId:'front-squat',createdAt:s.sets.length,weight:prescribed,reps:3,rir:2,side:'both',type:'working',painSeverity:0});
+    session.status='finished';session.rules.program.advance=true;
+  }
+  assert.equal(athleticBlockWeek(r,'la',s.sessions),5,'block week 5');
+  assert.equal(isAthleticDeload(r,'la',s.sessions),true,'week 5 is the block deload');
+  const session={id:'s4',status:'active',rules:{program:buildProgramSession(r,'la',s)},plan:['front-squat','vert-jump']};
+  const lift=session.rules.program.lifts.find(l=>l.variantId==='front-squat');
+  assert.equal(lift.sets,3,'deload cuts 4 sets to 3 (~35% volume reduction)');
+  assert.equal(lift.isDeload,true,'no progression on the deload');
+  assert.equal(lift.weight.both,Math.round(lift.trainingMax.both*0.8/5)*5,'deload keeps the intensity (TM x 0.8), only volume drops');
+  const jump=session.rules.program.lifts.find(l=>l.variantId==='vert-jump');
+  assert.equal(jump.sets,3,'deload cuts plyometric sets too');
+});
+
+test('isometric hold duration progresses 5s after a completed session',()=>{
+  const cp={id:'copenhagen',name:'Copenhagen plank',unilateral:1,increment:5,minReps:20,maxReps:20,defaultSets:2};
+  const r={name:'test',notes:'',constraints:[],program:{id:'cycle',athleticBlock:{startWeek:1,length:8,deloadWeek:5},lifts:[
+    {workoutId:'la',variantId:'copenhagen',profile:'isometric',startingWeight:0}]},
+    workouts:[{id:'la',exercises:[{variantId:'copenhagen',sets:2,minReps:20,maxReps:20,targetRir:0}]}]};
+  const s={variants:[cp],sessions:[],sets:[]};
+  const first={id:'s1',status:'active',rules:{program:buildProgramSession(r,'la',s)},plan:['copenhagen']};
+  s.sessions.push(first);
+  assert.equal(first.rules.program.lifts[0].reps,20,'starts at a 20s hold');
+  for(const side of ['left','right'])for(let i=0;i<2;i++)
+    s.sets.push({id:`set-${side}-${i}`,sessionId:'s1',variantId:'copenhagen',createdAt:s.sets.length,weight:0,reps:20,rir:null,side,type:'working',painSeverity:0});
+  first.status='finished';first.rules.program.advance=true;
+  const second=buildProgramSession(r,'la',s);
+  assert.equal(second.lifts[0].reps,25,'completed holds add 5s next session');
+  assert.equal(second.lifts[0].weight.both,undefined,'isometric has no load');
+});
+
+test('plyometric and sprint lifts never gain a training max or load',()=>{
+  const bj={id:'broad-jump',name:'Standing broad jump',unilateral:0,increment:5,minReps:3,maxReps:3,defaultSets:3};
+  const sp={id:'sprint',name:'Acceleration sprint',unilateral:0,increment:5,minReps:1,maxReps:1,defaultSets:4};
+  const r={name:'test',notes:'',constraints:[],program:{id:'cycle',lifts:[
+    {workoutId:'lb',variantId:'broad-jump',profile:'plyometric'},
+    {workoutId:'lb',variantId:'sprint',profile:'sprint'}]},
+    workouts:[{id:'lb',exercises:[{variantId:'broad-jump',sets:3,minReps:3,maxReps:3,targetRir:0},{variantId:'sprint',sets:4,minReps:1,maxReps:1,targetRir:0}]}]};
+  const s={variants:[bj,sp],sessions:[],sets:[]};
+  const session={id:'s1',status:'active',rules:{program:buildProgramSession(r,'lb',s)},plan:['broad-jump','sprint']};
+  s.sessions.push(session);
+  for(let i=0;i<3;i++)s.sets.push({id:`bj-${i}`,sessionId:'s1',variantId:'broad-jump',createdAt:s.sets.length,weight:0,reps:3,rir:null,side:'both',type:'working',painSeverity:0});
+  for(let i=0;i<4;i++)s.sets.push({id:`sp-${i}`,sessionId:'s1',variantId:'sprint',createdAt:s.sets.length,weight:0,reps:1,rir:null,side:'both',type:'working',painSeverity:0});
+  session.status='finished';session.rules.program.advance=true;
+  const next=buildProgramSession(r,'lb',s);
+  assert.equal(next.lifts.find(l=>l.variantId==='broad-jump').sets,3,'broad jump sets do not grow');
+  assert.equal(next.lifts.find(l=>l.variantId==='sprint').sets,4,'sprint count does not grow');
+  assert.equal(next.lifts.find(l=>l.variantId==='broad-jump').weight.both,0,'still bodyweight');
+});
+
 test.after(()=>rmSync(temp,{recursive:true,force:true}));

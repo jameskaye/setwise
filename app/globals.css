@@ -23,3 +23,31 @@
 
 .plan-panel{margin-bottom:20px}.plan-panel details,.account-panel section{margin:24px 0}.plan-panel summary{min-height:44px;cursor:pointer}.plan-day{padding:20px 0;border-top:1px solid var(--border)}.plan-lift{padding:16px;border:1px solid var(--border);border-radius:12px;margin-bottom:16px;min-width:0}.plan-fields{display:flex;gap:12px}.plan-fields>label{flex:1;min-width:0}.plan-panel select{width:100%;max-width:100%;min-width:0;padding:12px;border:1px solid var(--border);border-radius:8px;background:white;font-size:16px;color:inherit}.plan-panel input,.plan-panel textarea,.account-panel textarea{max-width:100%;box-sizing:border-box}.plan-panel input[type=checkbox]{width:auto}.plan-panel button,.account-panel button{min-height:44px;white-space:normal}.plan-panel .text-button,.account-panel .text-button{margin:8px}.account-panel hr{margin:24px 0}.plan-panel p,.account-panel p{line-height:1.6}.plan-panel .error-banner{display:block;overflow-wrap:anywhere}.app-header>.quiet-button{font-size:14px;min-height:44px}.sheet-actions{display:flex;justify-content:flex-end;margin-bottom:6px}.drag-handle{touch-action:none;cursor:grab;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:#8a958d;flex-shrink:0}.drag-handle:active{cursor:grabbing}.exercise-row.drag-source{opacity:0}.drag-ghost{position:fixed;z-index:300;margin:0!important;box-shadow:0 12px 32px rgba(20,40,25,.25);background:#fff;pointer-events:none}
 .swap-banner{display:flex;align-items:center;gap:12px;background:#eef2e9;border:1px solid #dde4d9;border-radius:12px;padding:12px 16px;margin-top:16px;font-size:14px;color:#526249}.swap-banner>span{flex:1}
+
+/* Athletic performance UI (Performance tab, readiness, contrast rest, cues, measures). */
+.exercise-cues{list-style:disc;margin:10px 0 0;padding-left:18px;font-size:13px;line-height:1.55;color:#687865}
+.exercise-cues li{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:3px}
+.bodyweight-value{flex:1;text-align:center;font-size:20px;font-weight:600;color:#29392a}
+.measure-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:end;margin-top:16px}
+.measure-fields .form-field{margin:0}
+.measure-fields .switch-field{margin:0;min-height:44px}
+.readiness-card{margin-bottom:16px}
+.readiness-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.readiness-summary{font-size:14px;line-height:1.6;color:#526249;background:#eef2e9;border:1px solid #dde4d9;border-radius:12px;padding:12px 16px;margin:0 0 16px}
+.contrast-card{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#174a3b;color:#fff;border-radius:13px;padding:16px 18px;margin-top:16px;font-size:15px}
+.contrast-card span{color:#d4e8cc}
+.contrast-card .text-button{color:#d7f3a2;margin-left:auto}
+.metric-card{margin-bottom:16px}
+.metric-card h2{font-size:18px;font-weight:650;letter-spacing:-.3px}
+.metric-stats{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;line-height:1.6;color:#687865;margin-top:10px}
+.metric-stats strong{color:#344b2d}
+.metric-form{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin-top:18px}
+.metric-form .form-field{flex:1;min-width:130px;margin:0}
+.metric-form .switch-field{margin:0}
+.metric-form .primary-small{margin-top:0}
+@media(max-width:700px){
+ .app-nav [role=tab]{width:20%}
+ .measure-fields{grid-template-columns:1fr}
+ .readiness-grid{grid-template-columns:1fr}
+ .contrast-card{font-size:14px}
+}

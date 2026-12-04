@@ -19,10 +19,6 @@ export const actionSchema=z.discriminatedUnion('action',[
  // body weight). Baselines come only from formal test attempts; hand-timed
  // and electronic sprint times are never compared directly.
  z.object({action:z.literal('record_metric'),id:id,metricId:id,value:num.min(0).max(10000),unit:z.enum(['in','s','lb']),timingMethod:z.enum(['hand','electronic']).optional(),formal:z.boolean().optional(),side:z.enum(['left','right','both']).optional(),note:z.string().max(1000).optional(),sessionId:id.optional(),setId:id.optional()}),
- // Pre-workout readiness check-in: 0–10 discomfort/fatigue and readiness
- // for explosive training. Stored on the session's rules so it travels with
- // the workout and can be reviewed against next-day symptoms.
- z.object({action:z.literal('readiness'),sessionId:id,ankle:num.int().min(0).max(10),patellar:num.int().min(0).max(10),adductor:num.int().min(0).max(10),fatigue:num.int().min(0).max(10),readiness:num.int().min(0).max(10),note:z.string().max(1000).optional()}),
  saveRoutineSchema.extend({action:z.literal('save_routine')}),
  z.object({action:z.literal('supersets'),sessionId:id,supersets:supersetsSchema,expectedSupersets:supersetsSchema}),
  z.object({action:z.literal('undo'),setId:id,sessionId:id}),
@@ -115,12 +111,6 @@ export async function performWorkout(owner:string,input:unknown){try{
     // ones: the timing method is stored with every attempt and the summary
     // keeps them distinguishable.
     await query('INSERT OR IGNORE INTO metric_attempts (id,owner,metric_id,session_id,set_id,created_at,value,unit,timing_method,formal,side,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',a.id,owner,a.metricId,a.sessionId??null,a.setId??null,now,a.value,a.unit,a.timingMethod??null,a.formal?1:0,a.side??'both',a.note??'').run();
-  } else if(a.action==='readiness'){
-    // Stored on the session so it travels with the workout; worsening
-    // symptoms the next day are reviewed against this check-in.
-    const rules={...session!.rules,readiness:{at:now,ankle:a.ankle,patellar:a.patellar,adductor:a.adductor,fatigue:a.fatigue,readiness:a.readiness,note:a.note??''}};
-    const result=await query("UPDATE sessions SET rules = ? WHERE id = ? AND owner = ? AND status = 'active'",JSON.stringify(rules),session!.id,owner).run();
-    if(!result.meta.changes)throw new ApiError(409,'Workout changed. Reload before saving your check-in.');
   } else if(a.action==='undo'){
     const latest=state.sets.filter(s=>s.sessionId===a.sessionId).sort((a,b)=>b.createdAt-a.createdAt)[0];
     if(!latest||latest.id!==a.setId)throw new InputError('Only the latest set in this workout can be undone.');

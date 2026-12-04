@@ -31,7 +31,6 @@ test('e2e: real research-template routine saves and prescribes correctly', async
       ['program-cod-drill', 'Change-of-direction drill', false, 'total load', 5, 1, 1, 4],
       ['program-skater-bound', 'Lateral skater bound', true, 'total load', 5, 3, 3, 2],
       ['program-lateral-lunge', 'Weighted lateral lunge', true, 'per dumbbell', 5, 6, 6, 3],
-      ['program-seated-calf', 'Seated single-leg dumbbell calf raise', true, 'per dumbbell', 5, 10, 10, 3],
       ['program-single-leg-balance', 'Single-leg balance', true, 'total load', 1, 30, 30, 2],
       // Friday upper contrast + pull.
       ['program-barbell-bench', 'Barbell bench press', false, 'total load', 5, 3, 5, 3],
@@ -113,7 +112,7 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     // trap-bar 4x3 (12) + broad 3x3 (9) + skater 2x3/side (12) = 33.
     sid = await startWorkout('lower-b', 'Lower Body B');
     s = await active();
-    assert.deepEqual(s.plan, ['program-trap-bar-jump','program-broad-jump','program-bulgarian-split-squat','program-accel-sprint','program-cod-drill','program-skater-bound','program-lateral-lunge','program-seated-calf','program-single-leg-balance'], 'Lower B order matches the template');
+    assert.deepEqual(s.plan, ['program-trap-bar-jump','program-broad-jump','program-bulgarian-split-squat','program-accel-sprint','program-cod-drill','program-skater-bound','program-lateral-lunge','program-single-leg-balance'], 'Lower B order matches the template');
     lifts = await liftsOf();
     assert.equal(lifts['program-trap-bar-jump'].weight.both, 0, 'trap-bar jump is bodyweight/loaded jump, no TM');
     assert.equal(lifts['program-trap-bar-jump'].sets, 2, 'weeks 1-2 reduced plyo volume');

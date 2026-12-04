@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {accountHarness} from './account-harness.mjs';
 
 // End-to-end: the soccer athletic block — contrast pair sequencing, metric
-// recording (formal vs training, hand vs electronic), derived front-squat
-// e1RM, and the readiness check-in.
-test('e2e: athletic block — contrast pair, metrics, readiness', async () => {
+// recording (formal vs training, hand vs electronic), and derived front-squat
+// e1RM.
+test('e2e: athletic block — contrast pair, metrics', async () => {
   const h = await accountHarness();
   try {
     const cookie = (await h.login(h.loginKey)).headers.get('set-cookie').split(';')[0];
@@ -53,12 +53,6 @@ test('e2e: athletic block — contrast pair, metrics, readiness', async () => {
     const vj = s.rules.program.lifts.find(l => l.variantId === 'program-vertical-jump');
     assert.equal(vj.weight.both, 0, 'vertical jump is bodyweight');
     assert.equal(vj.sets, 2, 'weeks 1-2 run reduced plyometric volume');
-
-    // Readiness check-in on the active session.
-    assert.equal((await post({action:'readiness', sessionId:sid, ankle:2, patellar:1, adductor:0, fatigue:3, readiness:7, note:'ankle a little stiff'})).status, 200);
-    s = await active();
-    assert.equal(s.rules.readiness.readiness, 7, 'readiness stored on the session');
-    assert.equal(s.rules.readiness.ankle, 2, 'ankle discomfort recorded');
 
     // Log a front squat set: derives a front-squat-e1rm metric attempt.
     assert.equal((await post({action:'log', id:crypto.randomUUID(), sessionId:sid, variantId:'program-front-squat', weight:205, reps:3, rir:2, side:'both', type:'working', painLocation:'', painSeverity:0, note:''})).status, 200);

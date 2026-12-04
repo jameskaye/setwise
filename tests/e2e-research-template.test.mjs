@@ -79,7 +79,6 @@ test('e2e: research-template weekly dose, Friday contrast, bench isolation', asy
       ['program-cod-drill', 'Change-of-direction drill', false, 'total load', 5, 1, 1, 4],
       ['program-skater-bound', 'Lateral skater bound', true, 'total load', 5, 3, 3, 2],
       ['program-lateral-lunge', 'Weighted lateral lunge', true, 'per dumbbell', 5, 6, 6, 3],
-      ['program-seated-calf', 'Seated single-leg dumbbell calf raise', true, 'per dumbbell', 5, 10, 10, 3],
       ['program-single-leg-balance', 'Single-leg balance', true, 'total load', 1, 30, 30, 2],
       ['program-barbell-bench', 'Barbell bench press', false, 'total load', 5, 3, 5, 3],
       ['program-plyo-pushup', 'Plyometric push-up', false, 'total load', 5, 3, 5, 3],

@@ -202,11 +202,18 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
     // Athletic lifts deload on the block calendar (week 5), not the SBS
     // calendar; strength work keeps its intensity and loses ~35% of its
     // sets, plyometrics lose a set, and nothing progresses that week.
+    // Accessory/controlled lifts follow the block deload too when the
+    // workout is in the athletic block — otherwise a block deload week
+    // would leave RDLs, calf raises and rows at full volume while the
+    // athletic lifts deload, and the next session would inherit the
+    // deloaded (60%) load as its base. Main/auxiliary keep the SBS
+    // calendar because their wave has built-in deload weeks.
     const deloadWeek=athletic||performance||isometric?blockDeload:isDeload(week);
+    const accDeload=blockWeek!==null?blockDeload:isDeload(week);
     const deloadSets=(n:number)=>Math.max(1,Math.ceil(n*.65));
     const liftSets=athletic||performance||isometric
       ?(deloadWeek?deloadSets(p.sets):performance&&blockWeek!==null&&blockWeek<=2?Math.min(2,p.sets):p.sets)
-      :rtf?p.sets:isDeload(week)?Math.max(1,Math.ceil(p.sets/2)):p.sets;
+      :rtf?p.sets:accDeload?Math.max(1,Math.ceil(p.sets/2)):p.sets;
     const lift:ProgramLift={variantId:v.id,profile,sets:liftSets,
       reps:rtf?(isDeload(week)?schedule[1]:schedule[2]):p.minReps,maxReps:rtf?(isDeload(week)?schedule[1]:schedule[2]):p.maxReps,
       // Main/auxiliary use straight sets (no rep-out); accessories and
@@ -215,9 +222,9 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
       // strength uses a fixed intensity from the lift config, not the SBS
       // tables, and progresses +1 increment only when every set is clean
       // at the target with good speed (see liftOutcome's RTF branch).
-      repOutTarget:!rtf&&repProgression&&!isDeload(week)?p.maxReps:null,
+      repOutTarget:!rtf&&repProgression&&!accDeload?p.maxReps:null,
       intensity:rtf?schedule[0]:athletic?config?.intensity??0.8:null,
-      trainingMax:{},weight:{},increment:v.increment,isDeload:athletic||performance||isometric?blockDeload:rtf?isDeload(week):undefined};
+      trainingMax:{},weight:{},increment:v.increment,isDeload:athletic||performance||isometric?blockDeload:rtf?isDeload(week):accDeload};
     const prior=priorFor(group);
     const old=prior?.rules.program?.lifts.find(l=>group.includes(l.variantId)&&l.profile===profile);
     if(isometric){
@@ -254,8 +261,12 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
         // Ignore deloads when choosing their next normal working load. Linked
         // variations share the slot, so the most recent session performing any
         // of them drives the next load — in any workout of the program, so a
-        // lift that appears in two workouts shares one chain.
-        const prior=[...state.sessions].reverse().filter(s=>s.status==='finished'&&s.rules.program?.id===routine.program!.id&&!isDeload(s.rules.program.week)&&s.rules.program.advance)
+        // lift that appears in two workouts shares one chain. A session is a
+        // deload either by the SBS calendar or because its lifts were built
+        // with isDeload set (block deload): both are ignored, so the next
+        // normal session uses the pre-deload load, not the 60% deload load.
+        const prior=[...state.sessions].reverse().filter(s=>s.status==='finished'&&s.rules.program?.id===routine.program!.id&&!isDeload(s.rules.program.week)&&s.rules.program.advance
+          &&!group.some(id=>s.rules.program?.lifts.find(l=>l.variantId===id)?.isDeload))
           .find(s=>group.some(id=>workingSets(s,id,side,state.sets).length));
         const performedId=prior?group.find(id=>workingSets(prior,id,side,state.sets).length):undefined;
         const work=prior&&performedId?workingSets(prior,performedId,side,state.sets):[];
@@ -274,7 +285,7 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
         // deload intensity), not just 10%: a deload that doesn't feel light
         // isn't dissipating fatigue. Next normal session still uses the
         // pre-deload load (deloads are ignored by the prior-session filter).
-        if(load!==undefined)lift.weight[side]=isDeload(week)?roundLoad(load*.6,v.increment):load;
+        if(load!==undefined)lift.weight[side]=accDeload?roundLoad(load*.6,v.increment):load;
       }
     }
     return lift;

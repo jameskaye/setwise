@@ -354,6 +354,41 @@ test('athletic block deload at week 5 cuts volume and holds progression',()=>{
   assert.equal(jump.sets,3,'deload cuts plyometric sets too');
 });
 
+test('athletic block deload at week 5 cuts accessory volume and load, and the next session uses the pre-deload load',()=>{
+  const rdl={id:'rdl',name:'Barbell RDL',unilateral:0,increment:5,minReps:5,maxReps:8,defaultSets:3};
+  const r={name:'test',notes:'',constraints:[],program:{id:'cycle',athleticBlock:{startWeek:1,length:8,deloadWeek:5},lifts:[
+    {workoutId:'la',variantId:'rdl',profile:'accessory',startingWeight:205}]},
+    workouts:[{id:'la',exercises:[{variantId:'rdl',sets:3,minReps:5,maxReps:8,targetRir:2}]}]};
+  const s={variants:[rdl],sessions:[],sets:[]};
+  // Advance four weeks at 205 (final set below the rep-out target of 8, so the load holds).
+  for(let w=0;w<4;w++){
+    const session={id:'s'+w,status:'active',rules:{program:buildProgramSession(r,'la',s)},plan:['rdl']};
+    s.sessions.push(session);
+    const prescribed=session.rules.program.lifts.find(l=>l.variantId==='rdl').weight.both;
+    assert.equal(prescribed,205,'RDL holds 205 through weeks 1-4');
+    for(let i=0;i<3;i++)s.sets.push({id:`set-${w}-${i}`,sessionId:session.id,variantId:'rdl',createdAt:s.sets.length,weight:prescribed,reps:5,rir:2,side:'both',type:'working',painSeverity:0});
+    session.status='finished';session.rules.program.advance=true;
+  }
+  assert.equal(athleticBlockWeek(r,'la',s.sessions),5,'block week 5');
+  const deload={id:'s4',status:'active',rules:{program:buildProgramSession(r,'la',s)},plan:['rdl']};
+  const dl=deload.rules.program.lifts.find(l=>l.variantId==='rdl');
+  assert.equal(dl.sets,2,'block deload halves accessory sets (3 to 2)');
+  assert.equal(dl.weight.both,125,'block deload cuts accessory load to 60% (205 to 125)');
+  assert.equal(dl.repOutTarget,null,'no rep-out on the deload');
+  assert.equal(dl.isDeload,true,'accessory lift is flagged as a deload');
+  // Log the deload sets and finish; the next session must use the pre-deload
+  // load (205), not the deloaded 125 — the block-deload session is ignored
+  // by the accessory prior-session filter.
+  s.sessions.push(deload);
+  for(let i=0;i<2;i++)s.sets.push({id:`dl-${i}`,sessionId:'s4',variantId:'rdl',createdAt:s.sets.length,weight:125,reps:5,rir:2,side:'both',type:'working',painSeverity:0});
+  deload.status='finished';deload.rules.program.advance=true;
+  const next=buildProgramSession(r,'la',s);
+  const nl=next.lifts.find(l=>l.variantId==='rdl');
+  assert.equal(nl.sets,3,'volume returns after the deload');
+  assert.equal(nl.weight.both,205,'next session uses the pre-deload load, not the 60% deload load');
+  assert.equal(nl.isDeload,false,'not a deload week');
+});
+
 test('isometric hold duration progresses 5s after a completed session',()=>{
   const cp={id:'copenhagen',name:'Copenhagen plank',unilateral:1,increment:5,minReps:20,maxReps:20,defaultSets:2};
   const r={name:'test',notes:'',constraints:[],program:{id:'cycle',athleticBlock:{startWeek:1,length:8,deloadWeek:5},lifts:[

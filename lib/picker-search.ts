@@ -17,7 +17,7 @@ export function searchPickerVariants(variants:Variant[], sets:LoggedSet[], planI
   });
   const withLast=cands.map(v=>{
     const last=sets.filter(s=>s.variantId===v.id&&s.type==='working').sort((a,b)=>b.createdAt-a.createdAt)[0];
-    return {v,lastAt:last?.createdAt??0,last:last?`${last.weight} lb × ${last.reps}`:null};
+    return {v,lastAt:last?.createdAt??0,last:last?(last.weight===0?`Bodyweight × ${last.reps}`:`${last.weight} lb × ${last.reps}`):null};
   });
   withLast.sort((a,b)=>b.lastAt-a.lastAt||a.v.name.localeCompare(b.v.name));
   return withLast;

@@ -20,10 +20,16 @@ export function rtfAdjustment(reps:number,target:number){
   return delta<=-2?-.05:delta===-1?-.02:delta===0?0:delta>=5?.03:delta*.005;
 }
 export const isDeload=(week:number)=>week%7===0;
+/** Intensity for athletic strength lifts on the block deload week: the
+ * same 60% the SBS deload uses (RTF_MAIN deload rows) and the same 60%
+ * load cut accessories already get on a deload (rev 29). Keeping the
+ * configured 80-82% on a deload week is not a deload. */
+export const ATHLETIC_DELOAD_INTENSITY=0.6;
 /** Athletic training block week for a workout: blockWeek = programWeek -
- * startWeek + 1. The 8-week soccer block starts at the SBS week when the
- * lower-body workouts were rebuilt, so block week 5 (deload) lands on an
- * SBS deload week too. */
+ * startWeek + 1. With the production block (startWeek 11, deloadWeek 5)
+ * the block deload lands on SBS week 15 — which is NOT an SBS deload
+ * week (15 % 7 = 1), so the two calendars must be checked separately:
+ * isDeload(week) alone never fires on week 15. */
 export function athleticBlockWeek(routine:Routine,workoutId:string,sessions:Session[]){
   const block=routine.program?.athleticBlock;
   if(!block)return null;
@@ -34,6 +40,23 @@ export function isAthleticDeload(routine:Routine,workoutId:string,sessions:Sessi
   const bw=athleticBlockWeek(routine,workoutId,sessions);
   if(!block||bw===null)return false;
   return ((bw-1)%block.length)+1===block.deloadWeek;
+}
+/** True when the upcoming week for this workout is a deload on either
+ * calendar: an SBS deload week (7/14/21) or the athletic block's deload
+ * week (block week 5 = SBS week 15 in production). The Train header and
+ * welcome card must use this, not isDeload(week) alone — isDeload misses
+ * the block deload, so week 15 was never labelled a deload. */
+export function isProgramDeloadWeek(routine:Routine,workoutId:string,sessions:Session[]){
+  return isDeload(programWeek(routine,workoutId,sessions))||isAthleticDeload(routine,workoutId,sessions);
+}
+/** True when a built (frozen) program session is a deload on either
+ * calendar: an SBS deload week, or any lift flagged isDeload. The block
+ * deload flags athletic, performance, accessory and controlled lifts, so
+ * the frozen lifts are the source of truth for a started/finished
+ * session; main/auxiliary lifts in a block workout keep the SBS calendar
+ * and are not flagged on week 15 (see buildProgramSession). */
+export function isDeloadSession(program:{week:number;lifts:{isDeload?:boolean}[]}){
+  return isDeload(program.week)||program.lifts.some(l=>l.isDeload);
 }
 export type AthleticProfile='athletic'|'plyometric'|'sprint'|'isometric';
 export type ProgramProfile='main'|'auxiliary'|'accessory'|'controlled'|AthleticProfile;
@@ -147,7 +170,9 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
   if(week>21)throw new Error('This workout has completed all 21 weeks. Set up a new cycle before continuing.');
   // Athletic block position (null when this workout is not in the block).
   // Weeks 1–2 run reduced plyometric volume while tolerance is established;
-  // the block deload (week 5) cuts volume ~35% with no progression.
+  // the block deload (week 5) cuts volume ~35% AND drops athletic strength
+  // intensity to 60%, with no progression — a volume-only deload at 80-82%
+  // is not a deload.
   const blockWeek=athleticBlockWeek(routine,workoutId,state.sessions);
   const blockDeload=isAthleticDeload(routine,workoutId,state.sessions);
   // A lift that appears in multiple workouts (e.g. the Smith squat in Lower A
@@ -200,14 +225,17 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
     const repProgression=profile==='accessory'||profile==='controlled';
     const schedule=(profile==='main'?RTF_MAIN:RTF_AUXILIARY)[week-1];
     // Athletic lifts deload on the block calendar (week 5), not the SBS
-    // calendar; strength work keeps its intensity and loses ~35% of its
+    // calendar; strength work drops to 60% intensity and loses ~35% of its
     // sets, plyometrics lose a set, and nothing progresses that week.
     // Accessory/controlled lifts follow the block deload too when the
     // workout is in the athletic block — otherwise a block deload week
     // would leave RDLs, calf raises and rows at full volume while the
     // athletic lifts deload, and the next session would inherit the
     // deloaded (60%) load as its base. Main/auxiliary keep the SBS
-    // calendar because their wave has built-in deload weeks.
+    // calendar because their wave has built-in deload weeks — so on the
+    // block deload (SBS week 15) they run their normal wave week
+    // (main 80%, auxiliary 70%) while every other lift deloads. That is
+    // deliberate: each profile follows exactly one calendar.
     const deloadWeek=athletic||performance||isometric?blockDeload:isDeload(week);
     const accDeload=blockWeek!==null?blockDeload:isDeload(week);
     const deloadSets=(n:number)=>Math.max(1,Math.ceil(n*.65));
@@ -220,10 +248,11 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
       // controlled lifts get a last-set rep-out at the top of their range;
       // deloads keep a fixed target with no automatic increase. Athletic
       // strength uses a fixed intensity from the lift config, not the SBS
-      // tables, and progresses +1 increment only when every set is clean
-      // at the target with good speed (see liftOutcome's RTF branch).
+      // tables — except on the block deload, where it drops to the 60%
+      // deload intensity — and progresses +1 increment only when every set
+      // is clean at the target with good speed (see liftOutcome's RTF branch).
       repOutTarget:!rtf&&repProgression&&!accDeload?p.maxReps:null,
-      intensity:rtf?schedule[0]:athletic?config?.intensity??0.8:null,
+      intensity:rtf?schedule[0]:athletic?(blockDeload?ATHLETIC_DELOAD_INTENSITY:config?.intensity??0.8):null,
       trainingMax:{},weight:{},increment:v.increment,isDeload:athletic||performance||isometric?blockDeload:rtf?isDeload(week):accDeload};
     const prior=priorFor(group);
     const old=prior?.rules.program?.lifts.find(l=>group.includes(l.variantId)&&l.profile===profile);
@@ -325,7 +354,7 @@ export function programRecommendation(v:Variant,session:Session,sets:LoggedSet[]
   const weight=work.at(-1)?.weight??lift.weight[side]??null;
   const final=lift.repOutTarget!==null&&count===lift.sets-1;
   const bodyweight=lift.profile==='plyometric'||lift.profile==='sprint'||lift.profile==='isometric';
-  const base={min:lift.reps,max:lift.maxReps,targetRir:0,profile:lift.profile,bodyweight,measureUnit:undefined as 'in'|'s'|undefined,measureLabel:undefined as string|undefined,reps:final?lift.repOutTarget!:lift.reps,weight:bodyweight?0:weight,status:'ready' as Recommendation['status'],label:final?'Final set · rep out':isDeload(program.week)?'Deload set':'Prescribed set',program:true,repOut:final};
+  const base={min:lift.reps,max:lift.maxReps,targetRir:0,profile:lift.profile,bodyweight,measureUnit:undefined as 'in'|'s'|undefined,measureLabel:undefined as string|undefined,reps:final?lift.repOutTarget!:lift.reps,weight:bodyweight?0:weight,status:'ready' as Recommendation['status'],label:final?'Final set · rep out':lift.isDeload?'Deload set':'Prescribed set',program:true,repOut:final};
   if(type==='warmup')return {...base,weight:weight===null?null:roundLoad(weight*.55,lift.increment),label:'Warmup',repOut:false,reason:'Light rehearsal. Warmups do not affect the program.'};
   if(type!=='working')return {...base,status:'pause',label:'Use working sets',reason:'Use Working for the prescribed sets; only completed working sets drive progression.'};
   if(count>=lift.sets)return {...base,status:'complete',label:'Target complete',reason:liftOutcome(session,lift,side,sets).reason};

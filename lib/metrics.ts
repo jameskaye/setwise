@@ -22,7 +22,7 @@ export interface MetricDefinition {
 
 export const METRICS: MetricDefinition[] = [
   {id: 'vertical-jump', name: 'Standing vertical jump', unit: 'in', direction: 'higher', format: v => `${v} in`},
-  {id: 'broad-jump', name: 'Standing broad jump', unit: 'in', direction: 'higher', format: v => `${Math.floor(v / 12)} ft ${Math.round(v % 12)} in`, goal: 108, goalLabel: 'Goal: 9 ft'},
+  {id: 'broad-jump', name: 'Standing broad jump', unit: 'in', direction: 'higher', format: v => {const total = Math.round(v); return `${Math.floor(total / 12)} ft ${total % 12} in`;}, goal: 108, goalLabel: 'Goal: 9 ft'},
   {id: 'sprint-10m', name: '10 m acceleration sprint', unit: 's', direction: 'lower', format: v => `${v.toFixed(2)} s`},
   {id: 'shuttle-5-10-5', name: '5-10-5 agility shuttle', unit: 's', direction: 'lower', format: v => `${v.toFixed(2)} s`},
   {id: 'lateral-bound-left', name: 'Left lateral bound', unit: 'in', direction: 'higher', format: v => `${v} in`},
@@ -83,9 +83,15 @@ export function summarizeMetric(metricId: string, attempts: MetricAttempt[]): Me
   const baseline = formal[0] ?? null;
   const latestFormal = formal.at(-1) ?? null;
   const latest = mine.at(-1) ?? null;
-  // Session best: best attempt among the most recent session with attempts.
+  // Session best: best attempt among the most recent session that has attempts.
+  // Attempts recorded outside a session (sessionId null, e.g. a formal test
+  // from the Performance tab) form their own most-recent group: when the
+  // latest attempt has no session, the session best is the best of the
+  // un-sessioned attempts — never null while attempts exist.
   const lastSessionId = latest?.sessionId ?? null;
-  const sessionAttempts = lastSessionId !== null ? mine.filter(a => a.sessionId === lastSessionId) : [];
+  const sessionAttempts = lastSessionId !== null
+    ? mine.filter(a => a.sessionId === lastSessionId)
+    : mine.filter(a => a.sessionId === null);
   const improvement =
     baseline && latestFormal && latestFormal !== baseline
       ? latestFormal.value - baseline.value
@@ -130,15 +136,39 @@ export function lateralAsymmetry(attempts: MetricAttempt[]): {left: number | nul
  * Plyometric and sprint variants record their best measure per set; the
  * measure is stored as a metric attempt linked to that set.
  */
-export const VARIANT_METRICS: Record<string, {metricId: string; unit: 'in' | 's'; label: string; formal?: boolean}> = {
+export interface VariantMetric {metricId: string; unit: 'in' | 's'; label: string; formal?: boolean; /** Right-side metric for variants measured per side (e.g. skater bounds). */ metricIdRight?: string}
+
+export const VARIANT_METRICS: Record<string, VariantMetric> = {
   'program-vertical-jump': {metricId: 'vertical-jump', unit: 'in', label: 'Best jump height (in)'},
   'program-broad-jump': {metricId: 'broad-jump', unit: 'in', label: 'Best jump distance (in)'},
   'program-accel-sprint': {metricId: 'sprint-10m', unit: 's', label: 'Sprint time (s)'},
   'program-cod-drill': {metricId: 'shuttle-5-10-5', unit: 's', label: 'Drill time (s)'},
-  'program-skater-bound': {metricId: 'lateral-bound-left', unit: 'in', label: 'Best bound distance (in)'},
+  // Skater bounds are measured per side: the left bound feeds
+  // lateral-bound-left and the right bound feeds lateral-bound-right, so
+  // the L/R asymmetry stays visible instead of collapsing into one side.
+  'program-skater-bound': {metricId: 'lateral-bound-left', metricIdRight: 'lateral-bound-right', unit: 'in', label: 'Best bound distance (in)'},
 };
 
-export const metricForVariant = (variantId: string) => VARIANT_METRICS[variantId];
+export const metricForVariant = (variantId: string, side?: 'left' | 'right' | 'both') => {
+  const m = VARIANT_METRICS[variantId];
+  if (!m) return undefined;
+  if (side === 'right' && m.metricIdRight) return {...m, metricId: m.metricIdRight};
+  return m;
+};
+
+/**
+ * Per-side metric mappings for a variant measured separately on each side.
+ * Returns null for single-metric variants. Callers that log one set covering
+ * both sides should record one attempt per side from this list.
+ */
+export const perSideMetricsForVariant = (variantId: string): {side: 'left' | 'right'; metricId: string; unit: 'in' | 's'; label: string}[] | null => {
+  const m = VARIANT_METRICS[variantId];
+  if (!m || !m.metricIdRight) return null;
+  return [
+    {side: 'left', metricId: m.metricId, unit: m.unit, label: m.label},
+    {side: 'right', metricId: m.metricIdRight, unit: m.unit, label: m.label},
+  ];
+};
 
 /**
  * Metrics derived from ordinary strength sets rather than entered directly.

@@ -34,10 +34,11 @@ export const actionSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('targets'),variantId:id,increment:num.min(.5).max(100),minReps:num.int().min(1).max(50),maxReps:num.int().min(1).max(50),defaultSets:num.int().min(1).max(10)}),
  z.object({action:z.literal('make_default'),workoutId:id,oldVariantId:id,newVariantId:id}),
  // Hot-patch an active session's prescriptions without touching logged sets:
- // correct a wrong weight/TM mid-workout. Optimistic concurrency via the
- // rules snapshot: the update only lands if the session hasn't changed
- // since the caller read it.
- z.object({action:z.literal('patch_session'),sessionId:id,expectedRules:z.string().min(1).optional(),
+ // correct a wrong weight/TM mid-workout. There is no rules-string guard
+ // here: the rules JSON does not reliably re-stringify, so an
+ // expectedRules comparison spuriously 409s live sessions. The write
+ // matches on id/owner/status only, like the other session writes.
+ z.object({action:z.literal('patch_session'),sessionId:id,
    lifts:z.array(z.object({variantId:id,
      weight:z.record(z.enum(['left','right','both']),num.min(0).max(2000)).optional(),
      trainingMax:z.record(z.enum(['left','right','both']),num.min(0).max(2000)).optional(),
@@ -114,7 +115,7 @@ export async function performWorkout(owner:string,input:unknown){try{
   } else if(a.action==='undo'){
     const latest=state.sets.filter(s=>s.sessionId===a.sessionId).sort((a,b)=>b.createdAt-a.createdAt)[0];
     if(!latest||latest.id!==a.setId)throw new InputError('Only the latest set in this workout can be undone.');
-    await database().batch([query('DELETE FROM progressions WHERE owner = ? AND set_id = ?',owner,a.setId),query('DELETE FROM sets WHERE owner = ? AND id = ? AND session_id = ?',owner,a.setId,a.sessionId)]);
+    await database().batch([query('DELETE FROM progressions WHERE owner = ? AND set_id = ?',owner,a.setId),query('DELETE FROM metric_attempts WHERE owner = ? AND set_id = ?',owner,a.setId),query('DELETE FROM sets WHERE owner = ? AND id = ? AND session_id = ?',owner,a.setId,a.sessionId)]);
   } else if(a.action==='update_set'){
     // Edit any historical set. Reapplying identical values is a no-op, so
     // retries are safe. The stale progression recommendation is dropped.
@@ -129,15 +130,50 @@ export async function performWorkout(owner:string,input:unknown){try{
       const cols={weight:'weight',reps:'reps',rir:'rir',side:'side',type:'type',painLocation:'pain_location',painSeverity:'pain_severity',note:'note'} as const;
       const assignments:string[]=[],values:unknown[]=[];
       for(const [k,col] of Object.entries(cols))if(k in a.patch){assignments.push(`${col} = ?`);values.push((a.patch as Record<string,unknown>)[k]);}
-      await database().batch([
+      const writes=[
         query(`UPDATE sets SET ${assignments.join(', ')} WHERE id = ? AND owner = ?`,...values,a.setId,owner),
         query('DELETE FROM progressions WHERE owner = ? AND set_id = ?',owner,a.setId),
-      ]);
+      ];
+      // A changed weight, reps, type or side leaves the metric attempts
+      // derived from the set stale. The Epley 1RM attempt is computed from
+      // weight/reps, so refresh it from the merged set — or drop it when
+      // the set no longer qualifies as a working set. A measured attempt
+      // (e.g. a jump height) keeps its value but follows a side change to
+      // the metric for the new side.
+      if(['weight','reps','type','side'].some(k=>k in a.patch)){
+        const derived=derivedMetricForVariant(existing.variantId);
+        if(derived){
+          writes.push(query('DELETE FROM metric_attempts WHERE owner = ? AND id = ?',owner,a.setId+'-e1rm'));
+          if(merged.type==='working'&&merged.weight>0&&merged.reps>0){
+            writes.push(query('INSERT INTO metric_attempts (id,owner,metric_id,session_id,set_id,created_at,value,unit,timing_method,formal,side,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',a.setId+'-e1rm',owner,derived.metricId,existing.sessionId,a.setId,existing.createdAt,derived.compute(merged.weight,merged.reps),derived.unit,null,0,merged.side,''));
+          }
+        }
+        if('side' in a.patch){
+          const measured=state.metricAttempts?.find(m=>m.id===a.setId+'-metric');
+          // A measured attempt follows a side change to the metric for the
+          // new side. metricForVariant is keyed by variant only, so the
+          // side-specific id is resolved here: only the lateral bound is
+          // side-specific (lateral-bound-left/right), and the swapped id
+          // is used only when such a metric actually exists — every other
+          // measured metric keeps its id.
+          const base=metricForVariant(existing.variantId);
+          let remapped=base;
+          if(base&&merged.side!=='both'){
+            const sided=metricById(base.metricId.replace(/-(left|right)$/,'-'+merged.side));
+            if(sided)remapped={...base,metricId:sided.id};
+          }
+          writes.push(query('DELETE FROM metric_attempts WHERE owner = ? AND id = ?',owner,a.setId+'-metric'));
+          if(measured&&remapped){
+            writes.push(query('INSERT INTO metric_attempts (id,owner,metric_id,session_id,set_id,created_at,value,unit,timing_method,formal,side,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',a.setId+'-metric',owner,remapped.metricId,existing.sessionId,a.setId,existing.createdAt,measured.value,remapped.unit,measured.timingMethod,measured.formal?1:0,merged.side,measured.note));
+          }
+        }
+      }
+      await database().batch(writes);
     }
   } else if(a.action==='delete_set'){
     // Idempotent: deleting an already-deleted set reports deleted:false.
     const existing=state.sets.find(s=>s.id===a.setId);
-    if(existing)await database().batch([query('DELETE FROM progressions WHERE owner = ? AND set_id = ?',owner,a.setId),query('DELETE FROM sets WHERE owner = ? AND id = ?',owner,a.setId)]);
+    if(existing)await database().batch([query('DELETE FROM progressions WHERE owner = ? AND set_id = ?',owner,a.setId),query('DELETE FROM metric_attempts WHERE owner = ? AND set_id = ?',owner,a.setId),query('DELETE FROM sets WHERE owner = ? AND id = ?',owner,a.setId)]);
     return reply({...await snapshot(owner),setDeleted:{id:a.setId,deleted:!!existing}});
   } else if(a.action==='abort'){
     // Lock the active session and delete its children in the same transaction.
@@ -146,6 +182,7 @@ export async function performWorkout(owner:string,input:unknown){try{
     const result=await database().batch([
       query("UPDATE sessions SET status = 'discarding' WHERE id = ? AND owner = ? AND status = 'active'",a.sessionId,owner),
       query(`DELETE FROM progressions WHERE session_id = ? AND owner = ? AND ${guard}`,a.sessionId,owner,a.sessionId,owner),
+      query(`DELETE FROM metric_attempts WHERE session_id = ? AND owner = ? AND ${guard}`,a.sessionId,owner,a.sessionId,owner),
       query(`DELETE FROM sets WHERE session_id = ? AND owner = ? AND ${guard}`,a.sessionId,owner,a.sessionId,owner),
       query(`DELETE FROM coach_messages WHERE session_id = ? AND owner = ? AND ${guard}`,a.sessionId,owner,a.sessionId,owner),
       query(`DELETE FROM coach_requests WHERE owner = ? AND json_extract(proposal, '$.sessionId') = ? AND ${guard}`,owner,a.sessionId,a.sessionId,owner),
@@ -266,9 +303,27 @@ export async function performWorkout(owner:string,input:unknown){try{
     // the timer keeps pointing at the swapped-out exercise and never fires
     // for the swapped-in one. Rest is per pair position, so it carries over.
     if(rules.contrast)rules.contrast={...rules.contrast,pair:rules.contrast.pair.map(v=>v===a.from?a.to:v) as [string,string]};
-    if(rules.program)rules.program={...rules.program,lifts:rules.program.lifts.map(l=>{
+    if(rules.program){
+      // The lift being swapped out carries the progression earned on its
+      // variant — the bumps from earlier sessions, already folded into this
+      // session's prescription. Stash it so a swap back restores it
+      // verbatim instead of re-deriving the load/TM from finished-session
+      // history, which drops the earned bumps (an accessory at 85 after an
+      // 80→85 bump re-seeds at 80; an athletic TM 205 re-anchors at 176).
+      const outgoing=rules.program.lifts.find(l=>l.variantId===a.from);
+      const incomingStash=rules.swappedLifts?.[a.to];
+      const mapped=rules.program.lifts.map(l=>{
       if(l.variantId!==a.from)return l;
-      const swapped={...l,variantId:a.to};
+      // Swap-back: this variant was performed earlier in this session and
+      // its prescription was stashed when it was swapped out. Restore it
+      // verbatim — it already carries the earned progression. Copy the
+      // per-side records so the live lift never aliases the stash.
+      if(incomingStash)return {...incomingStash,weight:{...incomingStash.weight},trainingMax:{...incomingStash.trainingMax}};
+      // Copy the per-side records: calibration below mutates weight /
+      // trainingMax in place, and a shallow spread would alias the
+      // outgoing lift's records — corrupting the stash with the new
+      // variant's seed (the stashed 85 lb became the Smith row's 110).
+      const swapped={...l,variantId:a.to,weight:{...l.weight},trainingMax:{...l.trainingMax}};
       // A swap must calibrate from the new variant's own history, not inherit
       // the replaced exercise's load — both for a forced swap to a different
       // exercise (e.g. swapping an RDL in over a leg extension kept the
@@ -351,7 +406,19 @@ export async function performWorkout(owner:string,input:unknown){try{
         }
       }
       return swapped;
-    })};
+      });
+      // Swapping a non-program exercise to a variant stashed earlier
+      // restores its lift as a new entry: without it the variant would sit
+      // in the plan with no prescription at all.
+      if(incomingStash&&!mapped.some(l=>l.variantId===a.to))mapped.push({...incomingStash,weight:{...incomingStash.weight},trainingMax:{...incomingStash.trainingMax}});
+      rules.program={...rules.program,lifts:mapped};
+      const stashed={...(rules.swappedLifts??{})};
+      // Copy the per-side records here too: the stash must be a snapshot,
+      // not an alias of a lift object calibration may still mutate.
+      if(outgoing)stashed[a.from]={...outgoing,weight:{...outgoing.weight},trainingMax:{...outgoing.trainingMax}};
+      delete stashed[a.to];
+      if(Object.keys(stashed).length)rules.swappedLifts=stashed;else delete rules.swappedLifts;
+    }
     // Note: the write matches on id/owner/status only, not the plan/
     // prescriptions/rules strings — those JSON values do not always
     // re-stringify identically (e.g. after a hot patch), so a string
@@ -389,38 +456,92 @@ export async function performWorkout(owner:string,input:unknown){try{
     // calibrates its own load from history; the old variant's progression
     // does not transfer.
     if(!state.variants.some(v=>v.id===a.newVariantId))throw new InputError('Exercise variant not found.');
+    // Resolve the slot at write time against the live session, not the
+    // lineup the client read when the swap happened. The client identifies
+    // the exercise by the ids it captured at swap time, but the user may
+    // have navigated to another exercise — or swapped again — since, so
+    // those ids can name an exercise that never replaced this slot. The
+    // active session is the authority on which exercise currently performs
+    // each slot; without one, fall back to the template lookup alone.
+    const live=state.sessions.find(s=>s.status==='active'&&s.rules.program?.workoutId===a.workoutId);
     const {revision,routine}=await currentRoutine(owner,state);
     const workout=routine.workouts.find(w=>w.id===a.workoutId);
     if(!workout)throw new InputError('Workout not found.');
-    const ex=workout.exercises.find(e=>e.variantId===a.oldVariantId);
-    if(!ex)throw new InputError('Exercise not in this workout.');
     if(workout.exercises.some(e=>e.variantId===a.newVariantId))throw new InputError('Exercise already in this workout.');
-    ex.variantId=a.newVariantId;delete (ex as any).linkedVariants;
-    // Remap supersets and contrast through the same replacement: the schema
-    // requires every superset member to be an exercise in the workout, so
-    // leaving the old id behind rejects the whole save with a generic 400.
-    if(workout.supersets)workout.supersets=workout.supersets.map(pair=>pair.map(id=>id===a.oldVariantId?a.newVariantId:id) as [string,string]);
-    if(workout.contrast)workout.contrast={...workout.contrast,pair:workout.contrast.pair.map(id=>id===a.oldVariantId?a.newVariantId:id) as [string,string]};
-    if(routine.program){
-      const oldIdx=routine.program.lifts.findIndex(l=>l.workoutId===a.workoutId&&l.variantId===a.oldVariantId);
-      if(oldIdx>=0){
-        const oldCfg=routine.program.lifts[oldIdx];routine.program.lifts.splice(oldIdx,1);
-        if(!routine.program.lifts.some(l=>l.workoutId===a.workoutId&&l.variantId===a.newVariantId)){
-          // Carry the seed forward so the next session has a starting load:
-          // startingWeight, trainingMaxOverride and loadOverride are seeds,
-          // not earned progression (the old trainingMax does not transfer).
-          // They are expressed in the old variant's load units, so they only
-          // carry when both variants share a load mode — a per-dumbbell seed
-          // must never become a total-load seed.
-          const oldV=state.variants.find(v=>v.id===a.oldVariantId);
-          const newV=state.variants.find(v=>v.id===a.newVariantId);
-          const sameLoadMode=!!oldV&&!!newV&&oldV.loadMode===newV.loadMode;
-          routine.program.lifts.push({workoutId:a.workoutId,variantId:a.newVariantId,profile:oldCfg.profile,
-            ...(oldCfg.intensity!==undefined?{intensity:oldCfg.intensity}:{}),
-            ...(sameLoadMode&&oldCfg.startingWeight!==undefined?{startingWeight:oldCfg.startingWeight}:{}),
-            ...(sameLoadMode&&oldCfg.trainingMaxOverride!==undefined?{trainingMaxOverride:oldCfg.trainingMaxOverride}:{}),
-            ...(sameLoadMode&&oldCfg.loadOverride!==undefined?{loadOverride:oldCfg.loadOverride}:{})});
+    // The slot is the template exercise the old id names — as its primary
+    // variant, or as one of its linked variants. A session started on a
+    // linked choice swaps from the linked id, not the primary, so the
+    // primary-only lookup missed the slot entirely.
+    let slotIdx=workout.exercises.findIndex(e=>e.variantId===a.oldVariantId||(e.linkedVariants??[]).includes(a.oldVariantId));
+    if(slotIdx<0&&live){
+      // Or the slot currently performing the new variant in the live
+      // session: the old id is stale after a second swap (A→B→C) or after
+      // the template already moved on, so resolve by what the slot
+      // performs now. Prescriptions are built from the template in order
+      // and swaps remap them in place, so the prescription index is the
+      // template index — unless the list was reordered (coach apply), in
+      // which case the prescription's sets/reps still identify its slot,
+      // because a swap changes only the variant id.
+      const prescs=live.prescriptions??[];
+      const pIdx=prescs.findIndex(p=>p.variantId===a.newVariantId);
+      if(pIdx>=0){
+        if(pIdx<workout.exercises.length&&prescs[pIdx].sets===workout.exercises[pIdx].sets&&prescs[pIdx].minReps===workout.exercises[pIdx].minReps&&prescs[pIdx].maxReps===workout.exercises[pIdx].maxReps&&prescs[pIdx].targetRir===workout.exercises[pIdx].targetRir)slotIdx=pIdx;
+        else{
+          const byTuple=workout.exercises.map((e,i)=>i).filter(i=>workout.exercises[i].sets===prescs[pIdx].sets&&workout.exercises[i].minReps===prescs[pIdx].minReps&&workout.exercises[i].maxReps===prescs[pIdx].maxReps&&workout.exercises[i].targetRir===prescs[pIdx].targetRir);
+          if(byTuple.length===1)slotIdx=byTuple[0];
         }
+      }
+    }
+    if(slotIdx<0)throw new InputError('Exercise not in this workout.');
+    const ex=workout.exercises[slotIdx];
+    const slotVariantId=ex.variantId,slotLinked=[...(ex.linkedVariants??[])];
+    if(live){
+      // The slot must currently perform the new variant: if the user
+      // navigated to another exercise (or added one to the plan) after the
+      // swap, the new id names an exercise that never replaced this slot,
+      // and saving it would silently overwrite the wrong default.
+      const prescs=live.prescriptions??[];
+      let performing:string|undefined=prescs[slotIdx]?.variantId;
+      if(performing!==undefined&&(prescs[slotIdx].sets!==ex.sets||prescs[slotIdx].minReps!==ex.minReps||prescs[slotIdx].maxReps!==ex.maxReps||prescs[slotIdx].targetRir!==ex.targetRir)){
+        const byTuple=prescs.filter(p=>p.sets===ex.sets&&p.minReps===ex.minReps&&p.maxReps===ex.maxReps&&p.targetRir===ex.targetRir);
+        performing=byTuple.length===1?byTuple[0].variantId:undefined;
+      }
+      if(performing===undefined)throw new InputError('Could not confirm the swap is still active. Reload and swap the exercise in again before saving it as the default.');
+      if(performing!==a.newVariantId)throw new InputError('That exercise is no longer the swapped-in exercise for this slot. Swap it in again before saving it as the default.');
+    }
+    ex.variantId=a.newVariantId;delete (ex as any).linkedVariants;
+    // Remap supersets and contrast through the slot's template id, not the
+    // client's old id: a pairing names the slot's primary variant, which
+    // the old id need not be (linked variant). The schema requires every
+    // superset member to be an exercise in the workout, so leaving the old
+    // id behind rejects the whole save with a generic 400.
+    if(workout.supersets)workout.supersets=workout.supersets.map(pair=>pair.map(id=>id===slotVariantId?a.newVariantId:id) as [string,string]);
+    if(workout.contrast)workout.contrast={...workout.contrast,pair:workout.contrast.pair.map(id=>id===slotVariantId?a.newVariantId:id) as [string,string]};
+    if(routine.program){
+      // The slot's config is the primary's, or the old variant's when the
+      // slot was performed as a linked choice and only it carries a config.
+      // Drop every config in the slot's group (primary + linked + old) so
+      // none is orphaned once the slot is renamed — an orphaned config
+      // rejects the whole save.
+      const groupIds=new Set([slotVariantId,...slotLinked,a.oldVariantId]);
+      const carried=routine.program.lifts.find(l=>l.workoutId===a.workoutId&&l.variantId===slotVariantId)
+        ??routine.program.lifts.find(l=>l.workoutId===a.workoutId&&l.variantId===a.oldVariantId);
+      routine.program.lifts=routine.program.lifts.filter(l=>!(l.workoutId===a.workoutId&&groupIds.has(l.variantId)));
+      if(carried&&!routine.program.lifts.some(l=>l.workoutId===a.workoutId&&l.variantId===a.newVariantId)){
+        // Carry the seed forward so the next session has a starting load:
+        // startingWeight, trainingMaxOverride and loadOverride are seeds,
+        // not earned progression (the old trainingMax does not transfer).
+        // They are expressed in the carried config's variant's load units,
+        // so they only carry when both variants share a load mode — a
+        // per-dumbbell seed must never become a total-load seed.
+        const seedV=state.variants.find(v=>v.id===carried.variantId);
+        const newV=state.variants.find(v=>v.id===a.newVariantId);
+        const sameLoadMode=!!seedV&&!!newV&&seedV.loadMode===newV.loadMode;
+        routine.program.lifts.push({workoutId:a.workoutId,variantId:a.newVariantId,profile:carried.profile,
+          ...(carried.intensity!==undefined?{intensity:carried.intensity}:{}),
+          ...(sameLoadMode&&carried.startingWeight!==undefined?{startingWeight:carried.startingWeight}:{}),
+          ...(sameLoadMode&&carried.trainingMaxOverride!==undefined?{trainingMaxOverride:carried.trainingMaxOverride}:{}),
+          ...(sameLoadMode&&carried.loadOverride!==undefined?{loadOverride:carried.loadOverride}:{})});
       }
     }
     await saveRoutine(owner,{requestId:`make-default-${a.workoutId}-${now}`,expectedRevision:revision,
@@ -430,7 +551,6 @@ export async function performWorkout(owner:string,input:unknown){try{
     // change; logged sets, plan order, supersets and everything else are
     // untouched, so work already done in the session is preserved.
     if(session!.status!=='active')throw new InputError('Workout is not active.');
-    if(a.expectedRules!==undefined&&JSON.stringify(session!.rules)!==a.expectedRules)throw new ApiError(409,'Workout changed. Reload before patching.');
     const lifts=session!.rules.program?.lifts;
     if(!lifts)throw new InputError('This workout has no program prescriptions to patch.');
     for(const p of a.lifts){
@@ -461,8 +581,9 @@ export async function performWorkout(owner:string,input:unknown){try{
     // Note: the write matches on id/owner/status only, not the rules string:
     // the rules JSON round-trips through the DB with a serialization that
     // does not always re-stringify identically (e.g. after a swap adds a
-    // field), so a rules-string WHERE would spuriously refuse live sessions.
-    // Optimistic concurrency lives in the expectedRules check above.
+    // field), so a rules-string WHERE — or an expectedRules comparison —
+    // would spuriously refuse live sessions. There is no optimistic
+    // concurrency check on this patch; the caller re-reads the session.
     const result=await query("UPDATE sessions SET rules = ? WHERE id = ? AND owner = ? AND status = 'active'",JSON.stringify(patched),session!.id,owner).run();
     if(!result.meta.changes)throw new ApiError(409,'Workout changed. Reload before patching.');
   }

@@ -64,9 +64,11 @@ export async function applyWorkout(owner:string,input:unknown){
    })};
    for(const old of session.rules.program.lifts)if(!wanted.includes(old.variantId))rules.program.lifts.push({...old,modified:true});
  }
- const oldRules=JSON.stringify(session.rules),oldPlan=JSON.stringify(session.plan),oldPrescriptions=JSON.stringify(session.prescriptions??[]);
+ // Keep the set-count subquery: it is a legitimate optimistic-concurrency
+ // check (a count, not JSON), so a concurrent log still 409s. The session
+ // identity match is id/owner/status only.
  const results=await database().batch([
- query('UPDATE sessions SET name = ?, plan = ?, prescriptions = ?, rules = ? WHERE owner = ? AND id = ? AND status = ? AND name = ? AND notes = ? AND plan = ? AND prescriptions = ? AND rules = ? AND (SELECT COUNT(*) FROM sets WHERE owner = ? AND session_id = ?) = ?',a.workout.name,JSON.stringify([...wanted,...removed]),JSON.stringify(a.workout.exercises),JSON.stringify(rules),owner,session.id,'active',session.name,session.notes,oldPlan,oldPrescriptions,oldRules,owner,session.id,state.sets.filter(s=>s.sessionId===session.id).length),
+ query('UPDATE sessions SET name = ?, plan = ?, prescriptions = ?, rules = ? WHERE owner = ? AND id = ? AND status = ? AND (SELECT COUNT(*) FROM sets WHERE owner = ? AND session_id = ?) = ?',a.workout.name,JSON.stringify([...wanted,...removed]),JSON.stringify(a.workout.exercises),JSON.stringify(rules),owner,session.id,'active',owner,session.id,state.sets.filter(s=>s.sessionId===session.id).length),
  query('INSERT INTO coach_messages (id,owner,session_id,created_at,message,response,request_payload) SELECT ?,?,?,?,?,?,? WHERE changes() > 0',messageId,owner,session.id,Date.now(),a.reason,'Updated the exercise lineup and targets for this workout. Logged sets and existing constraints are preserved.',body)
  ]);
  if(!results[0].meta.changes)throw new ApiError(409,'Workout changed while saving. Read context again.');

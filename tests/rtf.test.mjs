@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const temp=mkdtempSync(join(tmpdir(),'setwise-rtf-'));
 await build({entryPoints:['lib/rtf.ts','lib/coach.ts'],bundle:true,platform:'node',format:'esm',outdir:temp});
-const {RTF_MAIN,RTF_AUXILIARY,rtfAdjustment,buildProgramSession,liftOutcome,programWeek,athleticBlockWeek,isAthleticDeload}=await import(pathToFileURL(join(temp,'rtf.js')));
+const {RTF_MAIN,RTF_AUXILIARY,rtfAdjustment,buildProgramSession,liftOutcome,programWeek,athleticBlockWeek,isAthleticDeload,isDeload,isProgramDeloadWeek,isDeloadSession,ATHLETIC_DELOAD_INTENSITY,programRecommendation}=await import(pathToFileURL(join(temp,'rtf.js')));
 const {recommend}=await import(pathToFileURL(join(temp,'coach.js')));
 const variant={id:'bench',name:'Bench',unilateral:0,increment:5,minReps:4,maxReps:6,defaultSets:3};
 const routine={name:'test',notes:'',constraints:[],program:{id:'cycle',lifts:[{workoutId:'a',variantId:'bench',profile:'main',trainingMax:250}]},workouts:[{id:'a',exercises:[{variantId:'bench',sets:3,minReps:4,maxReps:6,targetRir:1}]}]};
@@ -15,6 +15,19 @@ const state=()=>({variants:[variant],sessions:[],sets:[]});
 const start=(s,r=routine)=>{const session={id:'session-'+s.sessions.length,status:'active',rules:{program:buildProgramSession(r,'a',s)},plan:['bench']};s.sessions.push(session);return session;};
 const log=(s,session,side,reps,extra={})=>{const rec=recommend(s.variants[0],session,s.sets,side);const set={id:'set-'+s.sets.length,sessionId:session.id,variantId:'bench',createdAt:s.sets.length,weight:rec.weight,reps,rir:0,side,type:'working',painSeverity:0,...extra};s.sets.push(set);return set;};
 const finish=s=>{s.status='finished';s.rules.program.advance=true;};
+// Log every lift's prescribed sets at its prescribed weight/reps, then
+// finish with advance — one clean week, exactly as a real completed week
+// drives progression. Used by the block-deload tests below.
+const logPrescribed=(s,session)=>{
+  for(const lift of session.rules.program.lifts){
+    for(let i=0;i<lift.sets;i++)s.sets.push({id:`set-${s.sets.length}`,sessionId:session.id,variantId:lift.variantId,createdAt:s.sets.length,weight:lift.weight.both??0,reps:lift.reps,rir:2,side:'both',type:'working',painSeverity:0});
+  }
+  session.status='finished';session.rules.program.advance=true;
+};
+const advanceWeek=(r,s,workoutId)=>{
+  const session={id:'s'+s.sessions.length,status:'active',rules:{program:buildProgramSession(r,workoutId,s)},plan:[]};
+  s.sessions.push(session);logPrescribed(s,session);return session;
+};
 test('all 21 weekly prescriptions match workbook schedules including workout-sheet deload overrides',()=>{
  assert.deepEqual(RTF_MAIN.map(r=>r[0]),[.7,.75,.8,.725,.775,.825,.6,.75,.8,.85,.775,.825,.875,.6,.8,.85,.9,.85,.9,.95,.6]);
  assert.deepEqual(RTF_AUXILIARY.map(r=>r[0]),[.6,.65,.7,.625,.675,.725,.5,.65,.7,.75,.675,.725,.775,.5,.7,.75,.8,.75,.8,.85,.5]);
@@ -429,7 +442,8 @@ test('athletic block deload at week 5 cuts volume and holds progression',()=>{
   const lift=session.rules.program.lifts.find(l=>l.variantId==='front-squat');
   assert.equal(lift.sets,3,'deload cuts 4 sets to 3 (~35% volume reduction)');
   assert.equal(lift.isDeload,true,'no progression on the deload');
-  assert.equal(lift.weight.both,Math.round(lift.trainingMax.both*0.8/5)*5,'deload keeps the intensity (TM x 0.8), only volume drops');
+  assert.equal(lift.intensity,ATHLETIC_DELOAD_INTENSITY,'deload drops athletic intensity to 60% (SBS deload standard), not 80%');
+  assert.equal(lift.weight.both,165,'deload weight is 60% of the progressed TM 275 (165), not 80% (220)');
   const jump=session.rules.program.lifts.find(l=>l.variantId==='vert-jump');
   assert.equal(jump.sets,3,'deload cuts plyometric sets too');
 });
@@ -503,6 +517,124 @@ test('plyometric and sprint lifts never gain a training max or load',()=>{
   assert.equal(next.lifts.find(l=>l.variantId==='broad-jump').sets,3,'broad jump sets do not grow');
   assert.equal(next.lifts.find(l=>l.variantId==='sprint').sets,4,'sprint count does not grow');
   assert.equal(next.lifts.find(l=>l.variantId==='broad-jump').weight.both,0,'still bodyweight');
+});
+
+test('production block deload (SBS week 15) drops athletic mains to 60% and labels the week',()=>{
+  const fs={id:'front-squat',name:'Front squat',unilateral:0,increment:5,minReps:3,maxReps:3,defaultSets:4};
+  const bench={id:'program-barbell-bench',name:'Barbell bench press',unilateral:0,increment:5,minReps:3,maxReps:5,defaultSets:3};
+  const r={name:'test',notes:'',constraints:[],program:{id:'cycle',athleticBlock:{startWeek:11,length:8,deloadWeek:5},lifts:[
+    {workoutId:'la',variantId:'front-squat',profile:'athletic',trainingMax:255,intensity:0.8},
+    {workoutId:'ua',variantId:'program-barbell-bench',profile:'athletic',trainingMax:250,intensity:0.82}]},
+    workouts:[{id:'la',exercises:[{variantId:'front-squat',sets:4,minReps:3,maxReps:3,targetRir:2}]},
+      {id:'ua',exercises:[{variantId:'program-barbell-bench',sets:3,minReps:3,maxReps:5,targetRir:2}]}]};
+  const s={variants:[fs,bench],sessions:[],sets:[]};
+  // Advance both workouts 13 weeks: week 14 is an SBS deload week, but the
+  // block is only on week 4, so the athletic lifts do NOT deload yet.
+  for(let w=0;w<13;w++){advanceWeek(r,s,'la');advanceWeek(r,s,'ua');}
+  assert.equal(programWeek(r,'la',s.sessions),14,'week 14 upcoming');
+  assert.equal(isDeload(14),true,'week 14 is an SBS deload week');
+  assert.equal(isAthleticDeload(r,'la',s.sessions),false,'block week 4 is not the block deload');
+  assert.equal(isProgramDeloadWeek(r,'la',s.sessions),true,'SBS deload week still labels as a deload');
+  // Week 15: block week 5. isDeload(15) is false — the old header check
+  // missed this week entirely.
+  advanceWeek(r,s,'la');advanceWeek(r,s,'ua');
+  assert.equal(programWeek(r,'la',s.sessions),15,'week 15 upcoming');
+  assert.equal(athleticBlockWeek(r,'la',s.sessions),5,'block week 5');
+  assert.equal(isDeload(15),false,'week 15 is NOT an SBS deload week (15 % 7 = 1)');
+  assert.equal(isAthleticDeload(r,'la',s.sessions),true,'week 15 is the block deload');
+  assert.equal(isProgramDeloadWeek(r,'la',s.sessions),true,'block deload week labels as a deload');
+  const fsSession={id:'fs15',status:'active',rules:{program:buildProgramSession(r,'la',s)},plan:['front-squat']};
+  s.sessions.push(fsSession);
+  const fsLift=fsSession.rules.program.lifts.find(l=>l.variantId==='front-squat');
+  assert.equal(fsLift.trainingMax.both,325,'front squat TM 255 + 14 x 5');
+  assert.equal(fsLift.intensity,0.6,'front squat drops to 60% on the block deload');
+  assert.equal(fsLift.weight.both,195,'60% of 325 = 195 (was 260 at 80%)');
+  assert.equal(fsLift.sets,3,'deload cuts 4 sets to 3');
+  assert.equal(fsLift.isDeload,true,'no progression on the deload');
+  const benchSession={id:'b15',status:'active',rules:{program:buildProgramSession(r,'ua',s)},plan:['program-barbell-bench']};
+  s.sessions.push(benchSession);
+  const benchLift=benchSession.rules.program.lifts.find(l=>l.variantId==='program-barbell-bench');
+  assert.equal(benchLift.trainingMax.both,320,'bench TM 250 + 14 x 5');
+  assert.equal(benchLift.intensity,0.6,'bench drops to 60% on the block deload');
+  assert.equal(benchLift.weight.both,190,'60% of 320 = 192, rounded to 190 (was 260 at 82%)');
+  assert.equal(benchLift.sets,2,'deload cuts 3 sets to 2');
+  assert.equal(benchLift.isDeload,true,'no progression on the deload');
+  assert.equal(isDeloadSession(fsSession.rules.program),true,'frozen week-15 session is a deload');
+  assert.equal(programRecommendation(fs,fsSession,s.sets,'both','working').label,'Deload set','set label says Deload on the block deload');
+  assert.equal(programRecommendation(bench,benchSession,s.sets,'both','working').label,'Deload set','bench set label says Deload too');
+  // Finish the deload week: week 16 is a normal week again, full intensity,
+  // and neither helper labels it a deload.
+  logPrescribed(s,fsSession);logPrescribed(s,benchSession);
+  assert.equal(programWeek(r,'la',s.sessions),16,'week 16 upcoming');
+  assert.equal(isProgramDeloadWeek(r,'la',s.sessions),false,'week 16 is not a deload');
+  const next=buildProgramSession(r,'la',s);
+  const nextFs=next.lifts.find(l=>l.variantId==='front-squat');
+  assert.equal(nextFs.intensity,0.8,'intensity returns to 80% after the deload');
+  assert.equal(nextFs.weight.both,260,'80% of the held TM 325 = 260');
+  assert.equal(nextFs.sets,4,'sets return to 4');
+  assert.equal(nextFs.isDeload,false,'not a deload week');
+  assert.equal(isDeloadSession(next),false,'frozen week-16 session is not a deload');
+  const nextBench=buildProgramSession(r,'ua',s).lifts.find(l=>l.variantId==='program-barbell-bench');
+  assert.equal(nextBench.intensity,0.82,'bench intensity returns to 82%');
+  assert.equal(nextBench.weight.both,260,'82% of the held TM 320 = 262.4, rounded to 260');
+});
+
+test('block week 5 deloads every block lift except SBS main/auxiliary, which keep the SBS calendar',()=>{
+  const fs={id:'front-squat',name:'Front squat',unilateral:0,increment:5,minReps:3,maxReps:3,defaultSets:4};
+  const vj={id:'vert-jump',name:'Standing vertical jump',unilateral:0,increment:5,minReps:3,maxReps:3,defaultSets:3};
+  const rdl={id:'rdl',name:'Barbell RDL',unilateral:0,increment:5,minReps:5,maxReps:8,defaultSets:3};
+  const calf={id:'seated-calf',name:'Seated calf raise',unilateral:0,increment:5,minReps:10,maxReps:15,defaultSets:2};
+  const span={id:'spanish-squat',name:'Spanish squat',unilateral:0,increment:5,minReps:45,maxReps:45,defaultSets:3};
+  const ohp={id:'ohp',name:'Overhead press',unilateral:0,increment:5,minReps:4,maxReps:6,defaultSets:3};
+  const r={name:'test',notes:'',constraints:[],program:{id:'cycle',athleticBlock:{startWeek:11,length:8,deloadWeek:5},lifts:[
+    {workoutId:'la',variantId:'front-squat',profile:'athletic',trainingMax:255,intensity:0.8},
+    {workoutId:'la',variantId:'vert-jump',profile:'plyometric'},
+    {workoutId:'la',variantId:'rdl',profile:'accessory',startingWeight:205},
+    {workoutId:'la',variantId:'seated-calf',profile:'controlled',startingWeight:100},
+    {workoutId:'la',variantId:'spanish-squat',profile:'isometric'},
+    {workoutId:'la',variantId:'ohp',profile:'main',trainingMax:160}]},
+    workouts:[{id:'la',exercises:[
+      {variantId:'front-squat',sets:4,minReps:3,maxReps:3,targetRir:2},
+      {variantId:'vert-jump',sets:3,minReps:3,maxReps:3,targetRir:0},
+      {variantId:'rdl',sets:3,minReps:5,maxReps:8,targetRir:2},
+      {variantId:'seated-calf',sets:2,minReps:10,maxReps:15,targetRir:1},
+      {variantId:'spanish-squat',sets:3,minReps:45,maxReps:45,targetRir:0},
+      {variantId:'ohp',sets:3,minReps:4,maxReps:6,targetRir:1}]}]};
+  const s={variants:[fs,vj,rdl,calf,span,ohp],sessions:[],sets:[]};
+  for(let w=0;w<14;w++)advanceWeek(r,s,'la');
+  const session={id:'s15',status:'active',rules:{program:buildProgramSession(r,'la',s)},plan:[]};
+  const lifts=Object.fromEntries(session.rules.program.lifts.map(l=>[l.variantId,l]));
+  assert.equal(session.rules.program.week,15,'SBS week 15 = block week 5');
+  // Athletic main: intensity AND volume drop.
+  assert.equal(lifts['front-squat'].intensity,0.6,'front squat 60% on the block deload');
+  assert.equal(lifts['front-squat'].weight.both,195,'front squat 195 (60% of 325)');
+  assert.equal(lifts['front-squat'].sets,3,'front squat 4 sets to 3');
+  assert.equal(lifts['front-squat'].isDeload,true);
+  // Plyometric: sets cut, flagged deload.
+  assert.equal(lifts['vert-jump'].sets,2,'vertical jump 3 sets to 2');
+  assert.equal(lifts['vert-jump'].isDeload,true);
+  // Accessory (rev 29 still holds): sets halved, load to 60%, no rep-out.
+  assert.equal(lifts['rdl'].sets,2,'RDL 3 sets to 2');
+  assert.equal(lifts['rdl'].weight.both,125,'RDL 205 to 60% (125)');
+  assert.equal(lifts['rdl'].repOutTarget,null,'no rep-out on the deload');
+  assert.equal(lifts['rdl'].isDeload,true);
+  // Controlled: same 60% treatment.
+  assert.equal(lifts['seated-calf'].sets,1,'calf 2 sets to 1');
+  assert.equal(lifts['seated-calf'].weight.both,60,'calf 100 to 60% (60)');
+  assert.equal(lifts['seated-calf'].repOutTarget,null,'no rep-out on the deload');
+  assert.equal(lifts['seated-calf'].isDeload,true);
+  // Isometric: hold shortened ~35%, flagged deload.
+  assert.equal(lifts['spanish-squat'].reps,39,'Spanish squat hold 60s to 39s on the deload');
+  assert.equal(lifts['spanish-squat'].isDeload,true);
+  // Main lift: deliberately NOT deloaded — it follows the SBS wave, whose
+  // deloads are weeks 7/14/21, so week 15 is its normal 80% x 6 week.
+  // Each profile follows exactly one calendar; this documents the split.
+  assert.equal(lifts['ohp'].intensity,0.8,'OHP keeps its SBS week-15 intensity (80%)');
+  assert.equal(lifts['ohp'].reps,6,'OHP keeps its SBS week-15 target (6 reps)');
+  assert.equal(lifts['ohp'].weight.both,175,'OHP 80% of the progressed TM 220 = 175');
+  assert.equal(lifts['ohp'].isDeload,false,'OHP is not flagged deload on week 15');
+  // The session as a whole still reads as a deload (block lifts flagged).
+  assert.equal(isDeloadSession(session.rules.program),true,'week-15 session labels as a deload');
 });
 
 test.after(()=>rmSync(temp,{recursive:true,force:true}));

@@ -71,7 +71,7 @@ test('picker search: multi-word queries match as a phrase',()=>{
 test('picker search: history-first with "Last: X lb x Y", then name',()=>{
   const r=searchPickerVariants(variants,sets,plan,'curl');
   assert.equal(r[0].last,'40 lb × 12','most recent working set first');
-  assert.equal(r[1].last,'0 lb × 4');
+  assert.equal(r[1].last,'Bodyweight × 4','a bodyweight set never reads "0 lb" (M9)');
   const all=searchPickerVariants(variants,sets,plan,'');
   assert.equal(all.length,variants.length-plan.length,'empty query lists the whole catalog minus the lineup');
   assert.equal(all[0].v.name,'MonkeyFoot single-leg hamstring curl','most recent history first');

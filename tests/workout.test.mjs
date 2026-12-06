@@ -68,7 +68,7 @@ const send=async b=>{const r=await POST(req(b));return{status:r.status,data:awai
 test('database workflow: clean account, save/reopen, idempotent retry, ownership, finish',async()=>{
  assert.equal((await GET(new Request('https://example.com/api/workout'))).status,401);
  let d=await (await GET(req())).json();assert.equal(d.sets.length,0);assert.equal(d.sessions.length,0);
- d=await (await GET(req())).json();assert.equal(d.sets.length,0);assert.equal(d.variants.length,10);d=(await send({action:'start',id:'first-session',name:'Test',plan:d.variants.slice(0,5).map(v=>v.id)})).data;
+ d=await (await GET(req())).json();assert.equal(d.sets.length,0);assert.equal(d.variants.length,11);d=(await send({action:'start',id:'first-session',name:'Test',plan:d.variants.slice(0,5).map(v=>v.id)})).data;
  const active=d.sessions.find(s=>s.status==='active'),variant=d.variants.find(v=>v.name==='Single-leg leg extension');
  const payload={action:'log',id:'one',sessionId:active.id,variantId:variant.id,weight:95,reps:12,rir:2,side:'left',type:'working',painLocation:'',painSeverity:0,note:''};
  let result=await send(payload);assert.equal(result.status,200);assert.equal(result.data.sets.length,1);assert.equal(result.data.progressions[0].recommendation.weight,100);

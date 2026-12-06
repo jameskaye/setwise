@@ -96,7 +96,7 @@ export async function performWorkout(owner:string,input:unknown){try{
       metricWrites.push(query('INSERT OR IGNORE INTO metric_attempts (id,owner,metric_id,session_id,set_id,created_at,value,unit,timing_method,formal,side,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',a.id+'-e1rm',owner,derived.metricId,a.sessionId,a.id,set.createdAt,derived.compute(a.weight,a.reps),derived.unit,null,0,a.side,''));
     }
     const result=await database().batch([
-      query("INSERT OR IGNORE INTO sets (id,owner,session_id,variant_id,created_at,weight,reps,rir,side,type,pain_location,pain_severity,note,suggested_weight,suggested_reps) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ? AND owner = ? AND status = 'active' AND rules = ?) AND (SELECT COUNT(*) FROM sets WHERE session_id = ? AND owner = ?) = ?",a.id,owner,a.sessionId,a.variantId,set.createdAt,a.weight,a.reps,a.rir,a.side,a.type,a.painLocation,a.painSeverity,a.note,before.weight,before.reps,a.sessionId,owner,JSON.stringify(session!.rules),a.sessionId,owner,state.sets.filter(s=>s.sessionId===a.sessionId).length),
+      query("INSERT OR IGNORE INTO sets (id,owner,session_id,variant_id,created_at,weight,reps,rir,side,type,pain_location,pain_severity,note,suggested_weight,suggested_reps) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ? AND owner = ? AND status = 'active')",a.id,owner,a.sessionId,a.variantId,set.createdAt,a.weight,a.reps,a.rir,a.side,a.type,a.painLocation,a.painSeverity,a.note,before.weight,before.reps,a.sessionId,owner),
       query('INSERT OR IGNORE INTO progressions (id,owner,session_id,set_id,variant_id,created_at,recommendation) SELECT ?,?,?,?,?,?,? WHERE changes() > 0',a.id+'-next',owner,a.sessionId,a.id,a.variantId,set.createdAt,JSON.stringify(next)),
       ...metricWrites,
     ]);
@@ -155,7 +155,10 @@ export async function performWorkout(owner:string,input:unknown){try{
   } else if(a.action==='finish'){
     const rules={...session!.rules};
     if(rules.program)rules.program={...rules.program,advance:state.sets.some(s=>s.sessionId===a.sessionId&&s.type==='working')};
-    const result=await query("UPDATE sessions SET status = ?, ended_at = ?, rules = ? WHERE id = ? AND owner = ? AND status = 'active' AND rules = ? AND (SELECT COUNT(*) FROM sets WHERE session_id = ? AND owner = ?) = ?",'finished',now,JSON.stringify(rules),a.sessionId,owner,JSON.stringify(session!.rules),a.sessionId,owner,state.sets.filter(s=>s.sessionId===a.sessionId).length).run();
+    // Write matches on id/owner/status only: the rules JSON does not always
+    // re-stringify identically, so a string comparison spuriously refuses a
+    // live session (same fix as supersets/swap/patch in d5dd130).
+    const result=await query("UPDATE sessions SET status = ?, ended_at = ?, rules = ? WHERE id = ? AND owner = ? AND status = 'active'",'finished',now,JSON.stringify(rules),a.sessionId,owner).run();
     if(!result.meta.changes)throw new ApiError(409,'Workout changed while finishing. Reload and finish again.');
   }
   else if(a.action==='start'){
@@ -175,7 +178,14 @@ export async function performWorkout(owner:string,input:unknown){try{
       if(to!==from&&!(ex.linkedVariants??[]).includes(to))throw new InputError(`"${state.variants.find(v=>v.id===to)!.name}" is not a linked variation of "${state.variants.find(v=>v.id===from)!.name}".`);
     }
     const program=template&&saved?buildProgramSession(saved.routine,template.id,state,choices):undefined;
-    const rules={...(template?.timeLimitMinutes?{deadline:now+template.timeLimitMinutes*60000}:{}),...(program?{program}:{}),...(template?.supersets?{supersets:template.supersets}:{}),...(template?.contrast?{contrast:template.contrast}:{})};
+    // Supersets and contrast are keyed by variant: remap them through the
+    // same variant choices as the plan, or a session started on a linked
+    // variation keeps rules naming a variant that is not in the workout
+    // (supersetFor then never matches and auto-switch/contrast never engage).
+    const remapId=(id:string)=>choices[id]??id;
+    const supersets=template?.supersets?.map(pair=>pair.map(remapId) as [string,string]);
+    const contrast=template?.contrast?{...template.contrast,pair:template.contrast.pair.map(remapId) as [string,string]}:undefined;
+    const rules={...(template?.timeLimitMinutes?{deadline:now+template.timeLimitMinutes*60000}:{}),...(program?{program}:{}),...(supersets?{supersets}:{}),...(contrast?{contrast}:{})};
     const context=template?[template.notes,saved!.routine.notes,...saved!.routine.constraints].filter(Boolean).join('\n'):'';
     await query('INSERT OR IGNORE INTO sessions (id,owner,name,started_at,ended_at,status,notes,plan,rules,prescriptions,routine_revision) VALUES (?,?,?,?,?,?,?,?,?,?,?)',a.id,owner,template?.name??a.name,now,null,'active',context,JSON.stringify(template?template.exercises.map(e=>choices[e.variantId]??e.variantId):a.plan),JSON.stringify(rules),JSON.stringify(template?template.exercises.map(e=>({...e,variantId:choices[e.variantId]??e.variantId})):[]),saved?.revision??null).run();
   } else if(a.action==='supersets'){
@@ -183,6 +193,9 @@ export async function performWorkout(owner:string,input:unknown){try{
     if(JSON.stringify(session!.rules.supersets??[])===JSON.stringify(a.supersets))return reply(state);
     if(JSON.stringify(session!.rules.supersets??[])!==JSON.stringify(a.expectedSupersets))throw new ApiError(409,'Superset pairings changed. Reload before saving.');
     const rules={...session!.rules,supersets:a.supersets};
+    // Unpairing a contrast pair must clear the contrast too, or its rest
+    // timer keeps firing for a pairing that no longer exists.
+    if(rules.contrast&&!a.supersets.some(pair=>pair.includes(rules.contrast!.pair[0])&&pair.includes(rules.contrast!.pair[1])))delete rules.contrast;
     // Write matches on id/owner/status only: the rules JSON does not always
     // re-stringify identically, so a string comparison spuriously refuses a
     // live session. Stale pairings are still rejected by the expectedSupersets
@@ -191,8 +204,9 @@ export async function performWorkout(owner:string,input:unknown){try{
     if(!result.meta.changes)throw new ApiError(409,'Workout changed. Reload before saving pairings.');
     // Persist the pairing to the routine template so future sessions of this
     // workout start with it (sessions inherit template.supersets at start).
-    // Best-effort: a revision conflict leaves the session pairing saved and
-    // the template unchanged rather than failing the whole action.
+    // A failure here is surfaced, not swallowed: the session pairing is
+    // saved but future sessions will not inherit it until the template is
+    // updated, so the client must warn and let the user retry.
     const workoutId=session!.rules.program?.workoutId;
     if(workoutId){
       try{
@@ -200,10 +214,14 @@ export async function performWorkout(owner:string,input:unknown){try{
         const workout=routine.workouts.find(w=>w.id===workoutId);
         if(workout&&JSON.stringify(workout.supersets??[])!==JSON.stringify(a.supersets)){
           workout.supersets=a.supersets;
+          if(workout.contrast&&!a.supersets.some(pair=>pair.includes(workout.contrast!.pair[0])&&pair.includes(workout.contrast!.pair[1])))delete workout.contrast;
           await saveRoutine(owner,{requestId:`supersets-${workoutId}-${now}`,expectedRevision:revision,
             reason:`Superset pairing saved for ${workoutId}`,routine},state);
         }
-      }catch(e){console.error('Superset pairing could not be saved to the routine template',e);}
+      }catch(e){
+        if(e instanceof ApiError)throw new ApiError(e.status,`Superset pairing saved for this workout, but the routine template could not be updated: ${e.message} Reload and save the pairing again to update future sessions.`);
+        throw e;
+      }
     }
   } else if(a.action==='save_routine'){
     const {action,...input}=a;await saveRoutine(owner,input,state);
@@ -244,6 +262,10 @@ export async function performWorkout(owner:string,input:unknown){try{
     const rules={...session!.rules};
     if(rules.skipped)rules.skipped=rules.skipped.map(v=>v===a.from?a.to:v);
     if(rules.supersets)rules.supersets=rules.supersets.map(pair=>pair.map(v=>v===a.from?a.to:v) as [string,string]);
+    // Contrast is keyed by variant too: remap the pair through the swap or
+    // the timer keeps pointing at the swapped-out exercise and never fires
+    // for the swapped-in one. Rest is per pair position, so it carries over.
+    if(rules.contrast)rules.contrast={...rules.contrast,pair:rules.contrast.pair.map(v=>v===a.from?a.to:v) as [string,string]};
     if(rules.program)rules.program={...rules.program,lifts:rules.program.lifts.map(l=>{
       if(l.variantId!==a.from)return l;
       const swapped={...l,variantId:a.to};
@@ -279,7 +301,11 @@ export async function performWorkout(owner:string,input:unknown){try{
           if(swapped.intensity){
             const best=work.reduce((m,s)=>s.reps>m.reps?s:m,work[0]);
             if(best){
-              const tm=best.weight*(1+best.reps/30)/swapped.intensity;
+              // Re-anchor from actual performance via Epley, exactly as
+              // liftOutcome does: no division by intensity. The first-session
+              // weight is a guess at this intensity, so dividing by it
+              // inflates the max (e.g. 100x5 at 0.8 would give 146, not 117).
+              const tm=best.weight*(1+best.reps/30);
               for(const side of ['left','right','both'] as const){
                 if(swapped.trainingMax)swapped.trainingMax[side]=tm;
               }
@@ -287,9 +313,39 @@ export async function performWorkout(owner:string,input:unknown){try{
           }
         }else{
           const cfg=routine?.routine.program?.lifts.find(x=>x.workoutId===session!.rules.program?.workoutId&&x.variantId===a.to);
-          if(cfg?.startingWeight!==undefined&&swapped.weight){
-            for(const side of ['left','right','both'] as const){
-              if(swapped.weight[side]!==undefined)swapped.weight[side]=cfg.startingWeight;
+          const newV=state.variants.find(v=>v.id===a.to);
+          const oldV=state.variants.find(v=>v.id===a.from);
+          // The seed lives in the new variant's own config, in the new
+          // variant's units. Set every side, as the history branch does:
+          // a unilateral-to-bilateral swap would otherwise leave 'both'
+          // empty and the lift unprescribed.
+          const seedSides=(weight:number)=>{
+            if(!swapped.weight)return;
+            for(const side of ['left','right','both'] as const)swapped.weight[side]=weight;
+          };
+          if(cfg?.startingWeight!==undefined){
+            seedSides(cfg.startingWeight);
+          }else if(cfg?.trainingMaxOverride!==undefined){
+            // No history and no starting weight: seed from the new variant's
+            // own training-max override — at the lift's intensity when it
+            // has one, else a conservative 60% of the max. Never keep the
+            // replaced variant's raw load: it is expressed in a different
+            // load mode (e.g. an 80 lb per-dumbbell row kept as an 80 lb
+            // Smith total).
+            const seed=roundLoad(cfg.trainingMaxOverride*(swapped.intensity??0.6),newV?.increment??5);
+            seedSides(seed);
+            if(swapped.trainingMax){
+              for(const side of ['left','right','both'] as const){
+                if(swapped.trainingMax[side]!==undefined)swapped.trainingMax[side]=cfg.trainingMaxOverride;
+              }
+            }
+          }else if(oldV&&newV&&oldV.loadMode!==newV.loadMode){
+            // No seed of any kind for the new variant, and the replaced
+            // load is expressed in a different load mode: drop it so the
+            // lifter calibrates instead of training at a meaningless
+            // inherited number.
+            if(swapped.weight){
+              for(const side of ['left','right','both'] as const)delete swapped.weight[side];
             }
           }
         }
@@ -340,12 +396,31 @@ export async function performWorkout(owner:string,input:unknown){try{
     if(!ex)throw new InputError('Exercise not in this workout.');
     if(workout.exercises.some(e=>e.variantId===a.newVariantId))throw new InputError('Exercise already in this workout.');
     ex.variantId=a.newVariantId;delete (ex as any).linkedVariants;
+    // Remap supersets and contrast through the same replacement: the schema
+    // requires every superset member to be an exercise in the workout, so
+    // leaving the old id behind rejects the whole save with a generic 400.
+    if(workout.supersets)workout.supersets=workout.supersets.map(pair=>pair.map(id=>id===a.oldVariantId?a.newVariantId:id) as [string,string]);
+    if(workout.contrast)workout.contrast={...workout.contrast,pair:workout.contrast.pair.map(id=>id===a.oldVariantId?a.newVariantId:id) as [string,string]};
     if(routine.program){
       const oldIdx=routine.program.lifts.findIndex(l=>l.workoutId===a.workoutId&&l.variantId===a.oldVariantId);
       if(oldIdx>=0){
         const oldCfg=routine.program.lifts[oldIdx];routine.program.lifts.splice(oldIdx,1);
-        if(!routine.program.lifts.some(l=>l.workoutId===a.workoutId&&l.variantId===a.newVariantId))
-          routine.program.lifts.push({workoutId:a.workoutId,variantId:a.newVariantId,profile:oldCfg.profile});
+        if(!routine.program.lifts.some(l=>l.workoutId===a.workoutId&&l.variantId===a.newVariantId)){
+          // Carry the seed forward so the next session has a starting load:
+          // startingWeight, trainingMaxOverride and loadOverride are seeds,
+          // not earned progression (the old trainingMax does not transfer).
+          // They are expressed in the old variant's load units, so they only
+          // carry when both variants share a load mode — a per-dumbbell seed
+          // must never become a total-load seed.
+          const oldV=state.variants.find(v=>v.id===a.oldVariantId);
+          const newV=state.variants.find(v=>v.id===a.newVariantId);
+          const sameLoadMode=!!oldV&&!!newV&&oldV.loadMode===newV.loadMode;
+          routine.program.lifts.push({workoutId:a.workoutId,variantId:a.newVariantId,profile:oldCfg.profile,
+            ...(oldCfg.intensity!==undefined?{intensity:oldCfg.intensity}:{}),
+            ...(sameLoadMode&&oldCfg.startingWeight!==undefined?{startingWeight:oldCfg.startingWeight}:{}),
+            ...(sameLoadMode&&oldCfg.trainingMaxOverride!==undefined?{trainingMaxOverride:oldCfg.trainingMaxOverride}:{}),
+            ...(sameLoadMode&&oldCfg.loadOverride!==undefined?{loadOverride:oldCfg.loadOverride}:{})});
+        }
       }
     }
     await saveRoutine(owner,{requestId:`make-default-${a.workoutId}-${now}`,expectedRevision:revision,

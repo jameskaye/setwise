@@ -15,9 +15,14 @@ export async function initialize(owner:string){
   if(await query('SELECT owner FROM profiles WHERE owner = ?',owner).first())return;
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(owner)))).map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,24);
   const p=`seed-${hash}-`,now=Date.now();
+  // Variants sharing a base exercise (Dumbbell curl and Hammer curl are
+  // both Biceps curl) share one exercise row, keyed by the first variant
+  // with that base, so the base list never shows the same name twice.
+  const baseId=new Map<string,string>();
+  for(const v of starterExercises)if(!baseId.has(v.base))baseId.set(v.base,p+'ex-'+v.key);
   const q=starterExercises.flatMap(v=>[
-    query('INSERT OR IGNORE INTO exercises (id,owner,name) VALUES (?,?,?)',p+'ex-'+v.key,owner,v.base),
-    query('INSERT OR IGNORE INTO variants (id,owner,exercise_id,name,equipment,unilateral,load_mode,increment,min_reps,max_reps,default_sets) VALUES (?,?,?,?,?,?,?,?,?,?,?)',p+v.key,owner,p+'ex-'+v.key,v.name,v.equipment,v.unilateral,v.loadMode,v.increment,v.minReps,v.maxReps,v.defaultSets)
+    query('INSERT OR IGNORE INTO exercises (id,owner,name) VALUES (?,?,?)',baseId.get(v.base)!,owner,v.base),
+    query('INSERT OR IGNORE INTO variants (id,owner,exercise_id,name,equipment,unilateral,load_mode,increment,min_reps,max_reps,default_sets) VALUES (?,?,?,?,?,?,?,?,?,?,?)',p+v.key,owner,baseId.get(v.base)!,v.name,v.equipment,v.unilateral,v.loadMode,v.increment,v.minReps,v.maxReps,v.defaultSets)
   ]);
   q.push(query('INSERT OR IGNORE INTO profiles (owner,created_at) VALUES (?,?)',owner,now));
   await database().batch(q);

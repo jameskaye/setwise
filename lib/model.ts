@@ -20,5 +20,6 @@ export const starterExercises = [
   {key:'row',base:'Row',name:'Single-arm dumbbell row',equipment:'Dumbbell + bench',unilateral:1,loadMode:'per dumbbell',increment:5,minReps:8,maxReps:12,defaultSets:3},
   {key:'shoulder',base:'Shoulder press',name:'Dumbbell shoulder press',equipment:'Dumbbells',unilateral:0,loadMode:'per dumbbell',increment:5,minReps:8,maxReps:12,defaultSets:3},
   {key:'curl',base:'Biceps curl',name:'Dumbbell curl',equipment:'Dumbbells',unilateral:0,loadMode:'per dumbbell',increment:2.5,minReps:10,maxReps:15,defaultSets:3},
+  {key:'hammer',base:'Biceps curl',name:'Hammer curl',equipment:'Dumbbells',unilateral:0,loadMode:'per dumbbell',increment:5,minReps:8,maxReps:12,defaultSets:3},
   {key:'lateral',base:'Lateral raise',name:'Dumbbell lateral raise',equipment:'Dumbbells',unilateral:0,loadMode:'per dumbbell',increment:2.5,minReps:12,maxReps:20,defaultSets:3},
 ];

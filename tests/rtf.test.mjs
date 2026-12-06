@@ -285,6 +285,86 @@ test('linked variations keep their own training-max levels with proportional bum
  // For now, verify the chain value carries through.
  approx(lift.trainingMax.both,185.46);
 });
+test('accessory load comes from the chosen variant\'s own history, never a linked variant\'s raw load',()=>{
+  // Regression (Dec 6, 2026): Upper B DB bench prescribed 210 lb per dumbbell
+  // because the most recent session in its linked group was a Smith bench
+  // session at 210 lb total. DB bench's own history was 70 lb (70x11, 70x10,
+  // 70x10). A linked variant's raw load is not comparable across load modes
+  // (Smith total vs DB per-dumbbell), so the accessory load must derive from
+  // the chosen variant's own history first.
+  const db={id:'db-bench',name:'Dumbbell bench press',unilateral:0,increment:5,minReps:8,maxReps:10,defaultSets:3};
+  const smith={id:'smith-bench',name:'Smith bench press',unilateral:0,increment:5,minReps:8,maxReps:10,defaultSets:3};
+  const r={name:'test',notes:'',constraints:[],program:{id:'cycle',lifts:[
+    {workoutId:'upper-b',variantId:'db-bench',profile:'accessory',startingWeight:90},
+    {workoutId:'upper-b',variantId:'smith-bench',profile:'auxiliary',trainingMaxOverride:230},
+  ]},workouts:[{id:'upper-b',exercises:[{variantId:'db-bench',linkedVariants:['smith-bench'],sets:3,minReps:8,maxReps:10,targetRir:1}]}]};
+  const st=()=>({variants:[db,smith],sessions:[],sets:[]});
+  const begin=(s,choices={})=>{const session={id:'session-'+s.sessions.length,status:'active',rules:{program:buildProgramSession(r,'upper-b',s,choices)},plan:[choices['db-bench']??'db-bench']};s.sessions.push(session);return session;};
+  const logAs=(s,session,vid,reps,weight)=>{s.sets.push({id:'set-'+s.sets.length,sessionId:session.id,variantId:vid,createdAt:s.sets.length,weight,reps,rir:0,side:'both',type:'working',painSeverity:0});};
+  const done=s=>{s.status='finished';s.rules.program.advance=true;};
+  const s=st();
+  // Week 1: DB bench, 70x11, 70x10, 70x10 — clears the 10-rep rep-out target.
+  let session=begin(s),lift=session.rules.program.lifts[0];
+  assert.equal(lift.variantId,'db-bench');
+  assert.equal(lift.weight.both,90,'first session seeds from the DB bench startingWeight');
+  for(const reps of [11,10,10])logAs(s,session,'db-bench',reps,70);
+  done(session);
+  // Week 2: Smith bench, 210x6 x3 — the most recent session in the linked group.
+  session=begin(s,{'db-bench':'smith-bench'});lift=session.rules.program.lifts[0];
+  assert.equal(lift.variantId,'smith-bench');
+  for(let i=0;i<3;i++)logAs(s,session,'smith-bench',6,210);
+  done(session);
+  // Week 3: DB bench again. Its own history (70, target cleared) gives 75 —
+  // not the Smith session's 210.
+  session=begin(s);lift=session.rules.program.lifts[0];
+  assert.equal(lift.variantId,'db-bench');
+  assert.equal(lift.weight.both,75,'DB bench progresses from its own 70 lb history, not the Smith 210');
+});
+test('an accessory lift with no history of its own seeds from its startingWeight, not a linked variant\'s raw load',()=>{
+  const db={id:'db-bench',name:'Dumbbell bench press',unilateral:0,increment:5,minReps:8,maxReps:10,defaultSets:3};
+  const smith={id:'smith-bench',name:'Smith bench press',unilateral:0,increment:5,minReps:8,maxReps:10,defaultSets:3};
+  const r={name:'test',notes:'',constraints:[],program:{id:'cycle',lifts:[
+    {workoutId:'upper-b',variantId:'db-bench',profile:'accessory',startingWeight:90},
+    {workoutId:'upper-b',variantId:'smith-bench',profile:'auxiliary',trainingMaxOverride:230},
+  ]},workouts:[{id:'upper-b',exercises:[{variantId:'db-bench',linkedVariants:['smith-bench'],sets:3,minReps:8,maxReps:10,targetRir:1}]}]};
+  const st=()=>({variants:[db,smith],sessions:[],sets:[]});
+  const begin=(s,choices={})=>{const session={id:'session-'+s.sessions.length,status:'active',rules:{program:buildProgramSession(r,'upper-b',s,choices)},plan:[choices['db-bench']??'db-bench']};s.sessions.push(session);return session;};
+  const logAs=(s,session,vid,reps,weight)=>{s.sets.push({id:'set-'+s.sets.length,sessionId:session.id,variantId:vid,createdAt:s.sets.length,weight,reps,rir:0,side:'both',type:'working',painSeverity:0});};
+  const done=s=>{s.status='finished';s.rules.program.advance=true;};
+  const s=st();
+  // Only a Smith bench session exists (210 lb total). DB bench has never been
+  // performed. No load ratio is defined — the Smith config carries a TM
+  // override, not a startingWeight — so DB bench seeds from its own
+  // startingWeight (90), not the Smith 210.
+  let session=begin(s,{'db-bench':'smith-bench'});
+  for(let i=0;i<3;i++)logAs(s,session,'smith-bench',6,210);
+  done(session);
+  session=begin(s);const lift=session.rules.program.lifts[0];
+  assert.equal(lift.variantId,'db-bench');
+  assert.equal(lift.weight.both,90,'no own history and no defined ratio: seed from startingWeight, not the linked 210');
+});
+test('a linked accessory fallback converts through the startingWeight ratio when both variants define one',()=>{
+  const db={id:'db-bench',name:'Dumbbell bench press',unilateral:0,increment:5,minReps:8,maxReps:10,defaultSets:3};
+  const smith={id:'smith-bench',name:'Smith bench press',unilateral:0,increment:5,minReps:8,maxReps:10,defaultSets:3};
+  const r={name:'test',notes:'',constraints:[],program:{id:'cycle',lifts:[
+    {workoutId:'upper-b',variantId:'db-bench',profile:'accessory',startingWeight:90},
+    {workoutId:'upper-b',variantId:'smith-bench',profile:'accessory',startingWeight:200},
+  ]},workouts:[{id:'upper-b',exercises:[{variantId:'db-bench',linkedVariants:['smith-bench'],sets:3,minReps:8,maxReps:10,targetRir:1}]}]};
+  const st=()=>({variants:[db,smith],sessions:[],sets:[]});
+  const begin=(s,choices={})=>{const session={id:'session-'+s.sessions.length,status:'active',rules:{program:buildProgramSession(r,'upper-b',s,choices)},plan:[choices['db-bench']??'db-bench']};s.sessions.push(session);return session;};
+  const logAs=(s,session,vid,reps,weight)=>{s.sets.push({id:'set-'+s.sets.length,sessionId:session.id,variantId:vid,createdAt:s.sets.length,weight,reps,rir:0,side:'both',type:'working',painSeverity:0});};
+  const done=s=>{s.status='finished';s.rules.program.advance=true;};
+  const s=st();
+  // Only a Smith bench session exists (210 lb, final set below the rep-out
+  // target so no bump). Both variants define a startingWeight, so the ratio
+  // 90/200 is well-defined: 210 x 0.45 = 94.5, rounded to the 5 lb increment.
+  let session=begin(s,{'db-bench':'smith-bench'});
+  for(let i=0;i<3;i++)logAs(s,session,'smith-bench',6,210);
+  done(session);
+  session=begin(s);const lift=session.rules.program.lifts[0];
+  assert.equal(lift.variantId,'db-bench');
+  assert.equal(lift.weight.both,95,'linked load converts via the startingWeight ratio (210 x 90/200 = 94.5 -> 95)');
+});
 test('a lift in two workouts shares one chain: work in A drives B',()=>{
   // Regression: Lower B prescribed 150 for the Smith squat after Lower A had
   // already moved it to 155, because the previous-session lookup was

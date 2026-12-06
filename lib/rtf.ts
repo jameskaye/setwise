@@ -265,18 +265,44 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
         // deload either by the SBS calendar or because its lifts were built
         // with isDeload set (block deload): both are ignored, so the next
         // normal session uses the pre-deload load, not the 60% deload load.
-        const prior=[...state.sessions].reverse().filter(s=>s.status==='finished'&&s.rules.program?.id===routine.program!.id&&!isDeload(s.rules.program.week)&&s.rules.program.advance
-          &&!group.some(id=>s.rules.program?.lifts.find(l=>l.variantId===id)?.isDeload))
-          .find(s=>group.some(id=>workingSets(s,id,side,state.sets).length));
-        const performedId=prior?group.find(id=>workingSets(prior,id,side,state.sets).length):undefined;
+        //
+        // The load comes from the CHOSEN variant's own history first. A
+        // linked variant's raw load is not comparable across variants whose
+        // loads are expressed differently — Smith bench is a total load, DB
+        // bench is per dumbbell — so a group-wide lookup let a Smith bench
+        // session (210 lb) prescribe 210 lb per dumbbell for DB bench, whose
+        // own history was 70 lb. Only when the chosen variant has never been
+        // performed do we fall back to a linked variant, and then only
+        // through a defined load ratio, never a raw copy. The ratio is
+        // well-defined only when both variants carry a startingWeight in
+        // their slot configs; otherwise the chosen variant's own
+        // startingWeight is the safe seed.
+        const nonDeload=(s:Session)=>s.status==='finished'&&s.rules.program?.id===routine.program!.id&&!isDeload(s.rules.program.week)&&s.rules.program.advance
+          &&!group.some(id=>s.rules.program?.lifts.find(l=>l.variantId===id)?.isDeload);
+        const ownPrior=[...state.sessions].reverse().filter(nonDeload)
+          .find(s=>workingSets(s,chosenId,side,state.sets).length);
+        const chosenCfg=slotConfigs.find(l=>l.variantId===chosenId);
+        let prior=ownPrior,performedId=ownPrior?chosenId:undefined,ratio=1;
+        if(!ownPrior){
+          const linkedPrior=[...state.sessions].reverse().filter(nonDeload)
+            .find(s=>group.some(id=>id!==chosenId&&workingSets(s,id,side,state.sets).length));
+          const linkedId=linkedPrior?group.find(id=>id!==chosenId&&workingSets(linkedPrior,id,side,state.sets).length):undefined;
+          const linkedCfg=linkedId?slotConfigs.find(l=>l.variantId===linkedId):undefined;
+          if(linkedPrior&&linkedId&&chosenCfg?.startingWeight!==undefined&&linkedCfg?.startingWeight!==undefined&&linkedCfg.startingWeight!==0){
+            prior=linkedPrior;performedId=linkedId;ratio=chosenCfg.startingWeight/linkedCfg.startingWeight;
+          }
+        }
         const work=prior&&performedId?workingSets(prior,performedId,side,state.sets):[];
         const oldLift=prior?.rules.program?.lifts.find(l=>l.variantId===performedId);
-        let load=work[0]?.weight??config?.startingWeight;
+        let load=work[0]!==undefined?(ratio===1?work[0].weight:roundLoad(work[0].weight*ratio,v.increment)):chosenCfg?.startingWeight??config?.startingWeight;
         // Rep-progression lifts use last-set rep-out progression: reach the target
         // on a clean, complete session and the load rises one equipment increment.
+        // The progression is computed in the performed variant's units, then
+        // scaled through the same ratio (a no-op when the load is the chosen
+        // variant's own history).
         if(prior&&oldLift&&repProgression){
           const outcome=liftOutcome(prior,oldLift,side,state.sets);
-          if(outcome.load!==undefined)load=outcome.load;
+          if(outcome.load!==undefined)load=ratio===1?outcome.load:roundLoad(outcome.load*ratio,v.increment);
         }
         // A load override in the saved routine raises the floor for future
         // sessions; earned progression can continue above it.

@@ -247,12 +247,20 @@ export async function performWorkout(owner:string,input:unknown){try{
     if(rules.program)rules.program={...rules.program,lifts:rules.program.lifts.map(l=>{
       if(l.variantId!==a.from)return l;
       const swapped={...l,variantId:a.to};
-      if(a.force&&!linked){
-        swapped.modified=true;
-        // A forced swap to a different exercise must calibrate from the new
-        // variant's own history, not inherit the replaced exercise's load
-        // (e.g. swapping an RDL in over a leg extension kept the extension's
-        // 40 lb instead of the RDL's own 75 lb).
+      // A swap must calibrate from the new variant's own history, not inherit
+      // the replaced exercise's load — both for a forced swap to a different
+      // exercise (e.g. swapping an RDL in over a leg extension kept the
+      // extension's 40 lb instead of the RDL's own 75 lb) and for a linked
+      // accessory/controlled swap, where the linked variant's raw load is not
+      // comparable across variants (Smith bench total load vs DB bench per
+      // dumbbell: swapping DB bench at 75 to Smith bench would keep 75, or
+      // Smith at 210 to DB bench would keep 210). Main/auxiliary/athletic
+      // linked swaps keep the shared-TM behaviour: their loads convert
+      // through the TM ratio. With no history for the new variant, seed from
+      // its own startingWeight rather than the replaced variant's load.
+      const calibrate=(a.force&&!linked)||(linked&&(l.profile==='accessory'||l.profile==='controlled'));
+      if(a.force&&!linked)swapped.modified=true;
+      if(calibrate){
         const prior=state.sessions.filter(s=>s.status==='finished')
           .sort((x,y)=>y.startedAt-x.startedAt)
           .find(s=>state.sets.some(set=>set.sessionId===s.id&&set.variantId===a.to&&set.type==='working'));
@@ -275,6 +283,13 @@ export async function performWorkout(owner:string,input:unknown){try{
               for(const side of ['left','right','both'] as const){
                 if(swapped.trainingMax)swapped.trainingMax[side]=tm;
               }
+            }
+          }
+        }else{
+          const cfg=routine?.routine.program?.lifts.find(x=>x.workoutId===session!.rules.program?.workoutId&&x.variantId===a.to);
+          if(cfg?.startingWeight!==undefined&&swapped.weight){
+            for(const side of ['left','right','both'] as const){
+              if(swapped.weight[side]!==undefined)swapped.weight[side]=cfg.startingWeight;
             }
           }
         }

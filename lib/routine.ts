@@ -63,3 +63,59 @@ export function sessionVariant(v:Variant,session?:Session):Variant {
   const p=session?.prescriptions?.find(p=>p.variantId===v.id);
   return p?{...v,minReps:p.minReps,maxReps:p.maxReps,defaultSets:p.sets}:v;
 }
+
+/**
+ * Reorder one workout's template exercises to match a new plan order, so a
+ * drag-to-reorder in a live session sticks for future sessions too (same
+ * pattern as the superset persistence fix: the session keeps its own plan,
+ * and the routine template is re-saved with the new order). Exercises not
+ * in the new order (e.g. swapped out mid-workout) keep their relative
+ * order at the end; plan entries that are not template exercises (e.g. a
+ * swapped-in linked variation) do not affect the template. Returns a new
+ * routine; the input is untouched. Returns null when the workout is not
+ * in the routine.
+ */
+export function reorderRoutineExercises(routine:Routine, workoutId:string, planOrder:string[]):Routine|null {
+  const idx=routine.workouts.findIndex(w=>w.id===workoutId);
+  if(idx<0)return null;
+  const rank=new Map(planOrder.map((id,i)=>[id,i]));
+  const workout=routine.workouts[idx];
+  const before=workout.exercises.map(e=>e.variantId);
+  const sorted=[...workout.exercises].sort((a,b)=>(rank.get(a.variantId)??Infinity)-(rank.get(b.variantId)??Infinity));
+  if(sorted.every((e,i)=>e.variantId===before[i]))return routine;
+  const next=structuredClone(routine);
+  next.workouts[idx]={...next.workouts[idx],exercises:sorted};
+  return next;
+}
+
+// The research-template week runs Thu–Sun: heavy lower Thursday, upper
+// contrast Friday, power/sprint Saturday, hypertrophy + prehab Sunday.
+// The stored routine lists the workouts in creation order (upper-a first),
+// so the Plan tab must order them by weekday, not by stored position.
+// Unknown workout ids keep their stored order after the known days.
+export const WEEKDAY_ORDER:Record<string,{day:string;order:number}>={
+  'lower-a':{day:'Thu',order:0},
+  'upper-a':{day:'Fri',order:1},
+  'lower-b':{day:'Sat',order:2},
+  'upper-b':{day:'Sun',order:3},
+};
+export function weekdayForWorkout(workoutId:string):{day:string;order:number}|null {
+  return WEEKDAY_ORDER[workoutId]??null;
+}
+export function orderedRoutineWorkouts(routine:Routine):{workout:Routine['workouts'][number];weekday:string|null}[] {
+  return routine.workouts
+    .map((workout,i)=>({workout,weekday:weekdayForWorkout(workout.id)?.day??null,rank:weekdayForWorkout(workout.id)?.order??Infinity,at:i}))
+    .sort((a,b)=>a.rank-b.rank||a.at-b.at)
+    .map(({workout,weekday})=>({workout,weekday}));
+}
+
+/** One-line human-readable config for a program lift (Plan tab). */
+export function describeLiftConfig(lift:NonNullable<Routine['program']>['lifts'][number]):string {
+  const parts: string[] = [lift.profile];
+  if(lift.trainingMax!==undefined)parts.push(`TM ${lift.trainingMax} lb`);
+  if(lift.trainingMaxOverride!==undefined)parts.push(`TM override ${lift.trainingMaxOverride} lb`);
+  if(lift.intensity!==undefined)parts.push(`${Math.round(lift.intensity*100)}% intensity`);
+  if(lift.startingWeight!==undefined)parts.push(`start ${lift.startingWeight} lb`);
+  if(lift.loadOverride!==undefined)parts.push(`load override ${lift.loadOverride} lb`);
+  return parts.join(' · ');
+}

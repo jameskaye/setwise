@@ -55,13 +55,13 @@ test('e2e: research-template weekly dose, Friday contrast, bench isolation', asy
       assert.equal(ex.sets, 2, 'Copenhagen 2 sets per side');
     }
 
-    // --- Sliding leg curl is Thursday-only: it replaced the Nordic (no
-    // machine), keeping the knee-flexion eccentric hamstring dose on
-    // Thursday. The Nordic variant stays in the catalog but is in no workout.
+    // --- No knee-flexion eccentric work on Thursday: the sliding leg curl
+    // is out (James: RDL is enough hamstring work) and the Nordic was never
+    // in — no machine. Both variants stay in the catalog, in no workout.
+    // Trade-off, stated plainly: this removes the only knee-flexion
+    // eccentric dose; if a hamstring strain appears, re-add it first.
     assert.equal(lifts.filter(l => l.variantId === 'program-nordic-curl').length, 0, 'Nordic curl is in no workout (no machine)');
-    assert.equal(lifts.filter(l => l.variantId === 'program-sliding-leg-curl').length, 1, 'sliding leg curl appears once (Thursday)');
-    assert.equal(lifts.find(l => l.variantId === 'program-sliding-leg-curl').workoutId, 'lower-a');
-    assert.equal(lifts.find(l => l.variantId === 'program-sliding-leg-curl').profile, 'controlled', 'sliding leg curl is controlled (eccentric quality, no rep-out grind)');
+    assert.equal(lifts.filter(l => l.variantId === 'program-sliding-leg-curl').length, 0, 'sliding leg curl is in no workout (RDL is enough hamstring work)');
 
     // --- Save and start the Friday session: the contrast pair is a paired
     // block with the correct rest, and bench prescribes 205. The save
@@ -110,7 +110,8 @@ test('e2e: research-template weekly dose, Friday contrast, bench isolation', asy
     const plan = routine.workouts.find(w => w.id === 'upper-a').exercises.map(e => e.variantId);
     assert.equal((await post({action:'start', id:sid, name:'Upper A', plan, workoutId:'upper-a', expectedRoutineRevision:1})).status, 200, 'start Friday');
     const s = await active();
-    assert.deepEqual(s.rules.contrast, {pair:['program-barbell-bench','program-plyo-pushup'], restAfterFirst:120, restAfterSecond:120}, 'bench + plyo push-up contrast pair, 2-min rest each way');
+    assert.deepEqual(s.rules.contrast, {pair:['program-barbell-bench','program-plyo-pushup'], restAfterFirst:240, restAfterSecond:120}, 'bench + plyo push-up contrast pair, 4 min after bench');
+    assert.ok(s.rules.contrast.restAfterFirst >= 240, 'bench->plyo rest is at least 4 min (0-3 min is detrimental to jump height)');
     assert.deepEqual(s.rules.supersets, [['program-barbell-bench','program-plyo-pushup'],['seed-8c4d608fb9d28bfbf4038cca-lateral','program-dead-bug']], 'contrast pair is also a superset');
     const liftsOf = Object.fromEntries(s.rules.program.lifts.map(l => [l.variantId, l]));
     assert.equal(liftsOf['program-barbell-bench'].weight.both, 205, 'bench 205 for triples');

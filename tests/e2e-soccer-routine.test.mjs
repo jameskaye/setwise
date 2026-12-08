@@ -57,6 +57,11 @@ test('e2e: real research-template routine saves and prescribes correctly', async
       assert.equal((await mk(id, name, uni, load, inc, min, max, sets)).status, 200, `create ${id}`);
 
     const {routine} = JSON.parse(readFileSync(new URL('./fixtures/routine-research.json', import.meta.url), 'utf8'));
+    // Routine notes match James's real calendar: soccer Sun + Wed, ball
+    // practice Tue — not "soccer Mon-Wed".
+    assert.doesNotMatch(routine.notes, /Mon-Wed/, 'routine notes no longer say soccer Mon-Wed');
+    assert.match(routine.notes, /Sun futsal \+ Wed work league/, 'notes say Sun futsal + Wed work league');
+    assert.match(routine.notes, /ball-work practice Tue/, 'notes say ball-work practice Tue');
     // The test DB starts at week 1, so the block starts at week 1 here.
     routine.program.athleticBlock.startWeek = 1;
     const save = await post({action:'save_routine', requestId:crypto.randomUUID(), expectedRevision:0, reason:'research template e2e', routine});
@@ -73,10 +78,15 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     // Thursday — Lower A: heavy lower + contrast. Front squat 205, RDL 205,
     // Copenhagen 5 reps (Harøy), single-leg calf 40. In block week 1 the
     // contrast pair is capped together at 2 sets each (squat AND jump).
+    // No sliding leg curl: RDL is enough hamstring work.
     let sid = await startWorkout('lower-a', 'Lower Body A');
     let s = await active();
-    assert.deepEqual(s.plan, ['program-front-squat','program-vertical-jump','program-barbell-rdl','program-bulgarian-split-squat','program-sliding-leg-curl','program-copenhagen','program-single-leg-slant-calf'], 'Lower A order matches the template (Bulgarian after RDL, sliding leg curl in place of Nordic)');
-    assert.deepEqual(s.rules.contrast, {pair:['program-front-squat','program-vertical-jump'], restAfterFirst:60, restAfterSecond:120});
+    assert.deepEqual(s.plan, ['program-front-squat','program-vertical-jump','program-barbell-rdl','program-bulgarian-split-squat','program-copenhagen','program-single-leg-slant-calf'], 'Lower A order matches the template (Bulgarian after RDL, no sliding leg curl)');
+    assert.deepEqual(s.rules.contrast, {pair:['program-front-squat','program-vertical-jump'], restAfterFirst:240, restAfterSecond:120});
+    // Regression: 0-3 min rest after a heavy set hurts jump height (ES -0.25);
+    // the squat->jump rest must stay at 4 min minimum.
+    assert.ok(s.rules.contrast.restAfterFirst >= 240, 'squat->jump rest is at least 4 min');
+    assert.equal(s.rules.contrast.restAfterSecond, 120, 'jump->squat rest stays ~2 min');
     let lifts = await liftsOf();
     assert.equal(lifts['program-front-squat'].weight.both, 205, 'front squat 205 for triples');
     assert.equal(lifts['program-front-squat'].sets, 2, 'week 1: squat capped to 2 with its contrast partner, not 4');
@@ -88,9 +98,7 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     assert.equal(lifts['program-bulgarian-split-squat'].weight.left, 40, 'Bulgarian 40 per dumbbell on Thursday too');
     assert.equal(lifts['program-bulgarian-split-squat'].sets, 2, 'Bulgarian 2x6/leg on Thursday');
     assert.equal(lifts['program-bulgarian-split-squat'].reps, 6, 'Bulgarian 2x6/leg on Thursday');
-    assert.equal(lifts['program-sliding-leg-curl'].weight.both, 0, 'sliding leg curl is bodyweight');
-    assert.equal(lifts['program-sliding-leg-curl'].sets, 2, 'sliding leg curl 2x8-12 replaces the Nordic');
-    assert.equal(lifts['program-sliding-leg-curl'].reps, 8, 'sliding leg curl work sets at 8');
+    assert.ok(!('program-sliding-leg-curl' in lifts), 'sliding leg curl is out of Lower A (RDL is enough hamstring work)');
     assert.ok(!('program-nordic-curl' in lifts), 'Nordic is out of Lower A (no machine)');
     assert.equal(lifts['program-copenhagen'].reps, 5, 'Copenhagen 2x5/side (Harøy reps, not holds)');
     assert.equal(lifts['program-copenhagen'].sets, 2);
@@ -102,7 +110,10 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     sid = await startWorkout('upper-a', 'Upper A');
     s = await active();
     assert.deepEqual(s.plan, ['program-barbell-bench','program-plyo-pushup','program-pendlay-row','program-incline-db-press','seed-8c4d608fb9d28bfbf4038cca-lateral','seed-8c4d608fb9d28bfbf4038cca-curl','program-dead-bug'], 'Upper A order matches the template');
-    assert.deepEqual(s.rules.contrast, {pair:['program-barbell-bench','program-plyo-pushup'], restAfterFirst:120, restAfterSecond:120}, 'bench contrast pair with 2-min rest');
+    assert.deepEqual(s.rules.contrast, {pair:['program-barbell-bench','program-plyo-pushup'], restAfterFirst:240, restAfterSecond:120}, 'bench contrast pair: 4 min after bench, 2 min after push-ups');
+    // Regression: the 2-min bench->plyo rest was also inside the detrimental
+    // 0-3 min window — it must stay at 4 min minimum.
+    assert.ok(s.rules.contrast.restAfterFirst >= 240, 'bench->plyo rest is at least 4 min');
     lifts = await liftsOf();
     const bench = lifts['program-barbell-bench'];
     assert.equal(bench.profile, 'athletic', 'bench is athletic profile for contrast, not SBS main');
@@ -120,7 +131,8 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     // trap-bar 4x3 (12) + broad 3x3 (9) + skater 2x3/side (12) = 33.
     sid = await startWorkout('lower-b', 'Lower Body B');
     s = await active();
-    assert.deepEqual(s.plan, ['program-accel-sprint','program-cod-drill','program-trap-bar-jump','program-broad-jump','program-skater-bound','program-bulgarian-split-squat','program-lateral-lunge','program-single-leg-balance'], 'Lower B order matches the template (sprints/COD first, when fresh)');
+    assert.deepEqual(s.plan, ['program-accel-sprint','program-cod-drill','program-broad-jump','program-trap-bar-jump','program-skater-bound','program-bulgarian-split-squat','program-lateral-lunge','program-single-leg-balance'], 'Lower B order matches the template (sprints/COD first, broad jump before trap-bar jump, fresh horizontal power)');
+    assert.ok(s.plan.indexOf('program-broad-jump') < s.plan.indexOf('program-trap-bar-jump'), 'broad jump comes before trap-bar jump on Saturday');
     lifts = await liftsOf();
     assert.equal(lifts['program-trap-bar-jump'].weight.both, 0, 'trap-bar jump is bodyweight/loaded jump, no TM');
     assert.equal(lifts['program-trap-bar-jump'].sets, 2, 'weeks 1-2 reduced plyo volume');

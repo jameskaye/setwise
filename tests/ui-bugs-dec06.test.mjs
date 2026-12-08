@@ -264,8 +264,8 @@ test('L4: plan tab orders Thu–Sun and shows contrast + linked configs',async()
   const html=renderToStaticMarkup(React.createElement(SavedRoutineSection,{routine:fixture,variants}));
   const at=s=>html.indexOf(s);
   assert.ok(at('Thu ·')>-1&&at('Thu ·')<at('Fri ·')&&at('Fri ·')<at('Sat ·')&&at('Sat ·')<at('Sun ·'),'week order Thu, Fri, Sat, Sun');
-  assert.match(html,/Contrast: Barbell bench press ↔ Plyometric push-up · 120s after Barbell bench press \/ 120s after Plyometric push-up/);
-  assert.match(html,/Contrast: Front squat ↔ Vertical jump · 60s after Front squat \/ 120s after Vertical jump/);
+  assert.match(html,/Contrast: Barbell bench press ↔ Plyometric push-up · 240s after Barbell bench press \/ 120s after Plyometric push-up/);
+  assert.match(html,/Contrast: Front squat ↔ Vertical jump · 240s after Front squat \/ 120s after Vertical jump/);
   assert.match(html,/Linked: Smith bench press — auxiliary · TM override 230 lb/);
   assert.match(html,/Linked: Smith row — auxiliary · TM override 180 lb/);
   assert.match(html,/Linked: Barbell overhead press — main · TM 160 lb/);

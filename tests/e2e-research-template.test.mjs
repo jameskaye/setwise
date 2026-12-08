@@ -72,6 +72,7 @@ test('e2e: research-template weekly dose, Friday sequential block, bench isolati
       post({action:'variant', id, exerciseId:'', baseName:name, name, equipment:'Barbell', unilateral, loadMode, increment, minReps, maxReps, defaultSets:sets});
     for (const [id, name, uni, load, inc, min, max, sets] of [
       ['program-front-squat', 'Front squat', false, 'total load', 5, 3, 3, 4],
+      ['program-ankle-mobility', 'Knee-to-wall ankle stretch', true, 'total load', 1, 30, 30, 4],
       ['program-vertical-jump', 'Standing vertical jump', false, 'total load', 5, 3, 3, 4],
       ['program-barbell-rdl', 'Barbell Romanian deadlift', false, 'total load', 5, 5, 5, 3],
       ['program-sliding-leg-curl', 'Sliding leg curl', false, 'total load', 1, 8, 12, 2],
@@ -87,6 +88,7 @@ test('e2e: research-template weekly dose, Friday sequential block, bench isolati
       ['program-lateral-lunge', 'Weighted lateral lunge', true, 'per dumbbell', 5, 6, 6, 3],
       ['program-single-leg-balance', 'Single-leg balance', true, 'total load', 1, 30, 30, 2],
       ['program-barbell-bench', 'Barbell bench press', false, 'total load', 5, 3, 5, 3],
+      ['program-thoracic-rotation', 'Open-book thoracic rotation', true, 'total load', 1, 30, 30, 3],
       ['program-plyo-pushup', 'Plyometric push-up', false, 'total load', 5, 3, 5, 3],
       ['program-pendlay-row', 'Pendlay row', false, 'total load', 5, 6, 8, 3],
       ['program-incline-db-press', 'Incline dumbbell bench press', false, 'per dumbbell', 5, 8, 10, 2],
@@ -113,7 +115,7 @@ test('e2e: research-template weekly dose, Friday sequential block, bench isolati
     assert.equal((await post({action:'start', id:sid, name:'Upper A', plan, workoutId:'upper-a', expectedRoutineRevision:1})).status, 200, 'start Friday');
     const s = await active();
     assert.equal(s.rules.contrast, undefined, 'no contrast pairing on Friday: plyo push-ups follow the bench as a block');
-    assert.deepEqual(s.rules.supersets, [['seed-8c4d608fb9d28bfbf4038cca-lateral','program-dead-bug']], 'only the lateral/dead-bug superset remains; bench and plyo are sequential, not paired');
+    assert.deepEqual(s.rules.supersets, [['seed-8c4d608fb9d28bfbf4038cca-lateral','program-dead-bug'],['program-barbell-bench','program-thoracic-rotation']], 'the lateral/dead-bug superset plus the bench/thoracic-rotation rest-period filler; bench and plyo are sequential, not paired');
     const liftsOf = Object.fromEntries(s.rules.program.lifts.map(l => [l.variantId, l]));
     assert.equal(liftsOf['program-barbell-bench'].weight.both, 205, 'bench 205 for triples');
     assert.equal(liftsOf['program-barbell-bench'].sets, 3, 'bench 3 sets — no contrast pair, so the pair-together cap does not apply');

@@ -20,6 +20,7 @@ test('e2e: real research-template routine saves and prescribes correctly', async
       post({action:'variant', id, exerciseId:'', baseName:name, name, equipment:'Barbell', unilateral, loadMode, increment, minReps, maxReps, defaultSets:sets});
     const variants = [
       ['program-front-squat', 'Front squat', false, 'total load', 5, 3, 3, 4],
+      ['program-ankle-mobility', 'Knee-to-wall ankle stretch', true, 'total load', 1, 30, 30, 4],
       ['program-vertical-jump', 'Standing vertical jump', false, 'total load', 5, 3, 3, 4],
       ['program-barbell-rdl', 'Barbell Romanian deadlift', false, 'total load', 5, 5, 5, 3],
       ['program-sliding-leg-curl', 'Sliding leg curl', false, 'total load', 1, 8, 12, 2],
@@ -36,6 +37,7 @@ test('e2e: real research-template routine saves and prescribes correctly', async
       ['program-single-leg-balance', 'Single-leg balance', true, 'total load', 1, 30, 30, 2],
       // Friday upper contrast + pull.
       ['program-barbell-bench', 'Barbell bench press', false, 'total load', 5, 3, 5, 3],
+      ['program-thoracic-rotation', 'Open-book thoracic rotation', true, 'total load', 1, 30, 30, 3],
       ['program-plyo-pushup', 'Plyometric push-up', false, 'total load', 5, 3, 5, 3],
       ['program-pendlay-row', 'Pendlay row', false, 'total load', 5, 6, 8, 3],
       ['program-incline-db-press', 'Incline dumbbell bench press', false, 'per dumbbell', 5, 8, 10, 2],
@@ -93,8 +95,14 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     // No sliding leg curl: RDL is enough hamstring work.
     let sid = await startWorkout('lower-a', 'Lower Body A');
     let s = await active();
-    assert.deepEqual(s.plan, ['program-front-squat','program-vertical-jump','program-barbell-rdl','program-bulgarian-split-squat','program-copenhagen','program-single-leg-slant-calf'], 'Lower A order matches the template (squat first, then jumps as a block; Bulgarian after RDL, no sliding leg curl)');
+    assert.deepEqual(s.plan, ['program-front-squat','program-ankle-mobility','program-vertical-jump','program-barbell-rdl','program-bulgarian-split-squat','program-copenhagen','program-single-leg-slant-calf'], 'Lower A order matches the template (squat first, ankle mobility filler next, then jumps as a block; Bulgarian after RDL, no sliding leg curl)');
     assert.ok(s.plan.indexOf('program-front-squat') < s.plan.indexOf('program-vertical-jump'), 'Thursday lineup is squat then jump, sequential not paired');
+    // Rest-period mobility filler: the front squat is supersetted with the
+    // knee-to-wall ankle stretch (30s/side, isometric, bodyweight), so the
+    // dead rest between squat sets is filled with ankle mobility — the
+    // ankle James sprained, and the limiter on his squat depth. It loads
+    // no squat musculature, so it cannot compete with squat performance.
+    assert.ok((s.rules.supersets ?? []).some(p => p.includes('program-front-squat') && p.includes('program-ankle-mobility')), 'front squat is supersetted with the ankle-mobility filler');
     // Regression: the 4-min contrast rests are gone — no contrast pairing
     // in the session rules, and no superset pairing between squat and jump,
     // so the app never alternates them and never prescribes a 4-min rest.
@@ -103,6 +111,11 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     let lifts = await liftsOf();
     assert.equal(lifts['program-front-squat'].weight.both, 205, 'front squat 205 for triples');
     assert.equal(lifts['program-front-squat'].sets, 4, 'week 1: squat stays 4 — no contrast pair, so the pair-together cap does not apply');
+    assert.equal(lifts['program-ankle-mobility'].profile, 'isometric', 'ankle mobility is a timed hold');
+    assert.equal(lifts['program-ankle-mobility'].weight.left, 0, 'ankle mobility is bodyweight (left)');
+    assert.equal(lifts['program-ankle-mobility'].weight.right, 0, 'ankle mobility is bodyweight (right)');
+    assert.equal(lifts['program-ankle-mobility'].reps, 30, 'ankle mobility 30s per side');
+    assert.equal(lifts['program-ankle-mobility'].sets, 4, 'ankle mobility 4 rounds — one filler per squat rest period');
     assert.equal(lifts['program-vertical-jump'].weight.both, 0, 'jump is bodyweight');
     assert.equal(lifts['program-vertical-jump'].sets, 2, 'weeks 1-2 reduced plyo volume');
     assert.equal(lifts['program-barbell-rdl'].weight.both, 205, 'RDL starts at 205');
@@ -123,16 +136,27 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     // No contrast pairing here either: sequential, no 4-min rest.
     sid = await startWorkout('upper-a', 'Upper A');
     s = await active();
-    assert.deepEqual(s.plan, ['program-barbell-bench','program-plyo-pushup','program-pendlay-row','program-incline-db-press','seed-8c4d608fb9d28bfbf4038cca-lateral','seed-8c4d608fb9d28bfbf4038cca-curl','program-dead-bug'], 'Upper A order matches the template');
+    assert.deepEqual(s.plan, ['program-barbell-bench','program-thoracic-rotation','program-plyo-pushup','program-pendlay-row','program-incline-db-press','seed-8c4d608fb9d28bfbf4038cca-lateral','seed-8c4d608fb9d28bfbf4038cca-curl','program-dead-bug'], 'Upper A order matches the template');
     assert.ok(s.plan.indexOf('program-barbell-bench') < s.plan.indexOf('program-plyo-pushup'), 'Friday lineup is bench then plyo push-ups, sequential not paired');
     assert.equal(s.rules.contrast, undefined, 'no contrast pairing on Friday: plyo push-ups follow the bench as a block');
     assert.ok(!(s.rules.supersets ?? []).some(p => p.includes('program-barbell-bench') && p.includes('program-plyo-pushup')), 'bench and plyo push-ups are not supersetted');
+    // Rest-period mobility filler on Friday too: the bench is supersetted
+    // with the open-book thoracic rotation (30s/side, isometric,
+    // bodyweight). Thoracic extension/rotation is the pressing-posture
+    // limiter and the front-rack limiter — and it loads no pressing
+    // muscle, so it cannot compete with bench performance.
+    assert.ok((s.rules.supersets ?? []).some(p => p.includes('program-barbell-bench') && p.includes('program-thoracic-rotation')), 'bench is supersetted with the thoracic-rotation filler');
     lifts = await liftsOf();
     const bench = lifts['program-barbell-bench'];
     assert.equal(bench.profile, 'athletic', 'bench is athletic profile, not SBS main');
     assert.equal(bench.trainingMax.both, 250, 'bench TM unchanged from real history');
     assert.equal(bench.weight.both, 205, '82% of 250 for triples');
     assert.equal(bench.sets, 3, 'week 1: bench stays 3 — no contrast pair, so the pair-together cap does not apply');
+    assert.equal(lifts['program-thoracic-rotation'].profile, 'isometric', 'thoracic rotation is a timed hold');
+    assert.equal(lifts['program-thoracic-rotation'].weight.left, 0, 'thoracic rotation is bodyweight (left)');
+    assert.equal(lifts['program-thoracic-rotation'].weight.right, 0, 'thoracic rotation is bodyweight (right)');
+    assert.equal(lifts['program-thoracic-rotation'].reps, 30, 'thoracic rotation 30s per side');
+    assert.equal(lifts['program-thoracic-rotation'].sets, 3, 'thoracic rotation 3 rounds — one filler per bench rest period');
     assert.equal(lifts['program-plyo-pushup'].weight.both, 0, 'plyo push-up is bodyweight');
     assert.equal(lifts['program-plyo-pushup'].sets, 2, 'weeks 1-2 reduced plyo volume');
     assert.equal(lifts['program-pendlay-row'].weight.both, 140, 'Pendlay row 140 from history');

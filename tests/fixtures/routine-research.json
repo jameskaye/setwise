@@ -1,26 +1,27 @@
 {
  "routine": {
-  "name": "Soccer athletic performance — 8-week block",
-  "notes": "Research-backed template for indoor 5v5 soccer (gym Thu-Sun; soccer Sun futsal + Wed work league; ball-work practice Tue). Heavy legs are a minimum dose (~6-7 sets/week at 80%+), not the goal — chase bar speed, jump height, and sprint times. Thu: heavy lower, then vertical jumps as a block after the squats. Fri: bench, then plyo push-ups as a block after the bench, pull, hypertrophy. Sat: power, sprints, unilateral work. Sun: upper hypertrophy + prehab (no heavy legs, no high plyo). Move workouts for soccer, soreness, or recovery; avoid maximal lower-body power right before important games. 8-week block: weeks 1-2 baselines, technique, tolerance (reduced plyo volume); weeks 3-4 conservative progression; week 5 deload (volume -30-40%); weeks 6-8 resume progression with faster execution; end of week 8 reassess vs baseline. Performance tests (vertical jump, broad jump, 10m sprint, 5-10-5 shuttle) every ~2 weeks, before lifting, when recovered. Upper-body history and all previous workout data are unchanged.",
+  "name": "Soccer athletic performance \u2014 8-week block",
+  "notes": "Research-backed template for indoor 5v5 soccer (gym Thu-Sun; soccer Sun futsal + Wed work league; ball-work practice Tue). Heavy legs are a minimum dose (~6-7 sets/week at 80%+), not the goal \u2014 chase bar speed, jump height, and sprint times. Thu: heavy lower, then vertical jumps as a block after the squats. Fri: bench, then plyo push-ups as a block after the bench, pull, hypertrophy. Sat: power, sprints, unilateral work. Sun: upper hypertrophy + prehab (no heavy legs, no high plyo). Move workouts for soccer, soreness, or recovery; avoid maximal lower-body power right before important games. 8-week block: weeks 1-2 baselines, technique, tolerance (reduced plyo volume); weeks 3-4 conservative progression; week 5 deload (volume -30-40%); weeks 6-8 resume progression with faster execution; end of week 8 reassess vs baseline. Performance tests (vertical jump, broad jump, 10m sprint, 5-10-5 shuttle) every ~2 weeks, before lifting, when recovered. Upper-body history and all previous workout data are unchanged.",
   "constraints": [
-   "Heavy lower body is a minimum dose, not the goal: front squat 4x3 and RDL 3x5 weekly. Chase bar speed, jump height, and sprint times — not a bigger squat.",
+   "Heavy lower body is a minimum dose, not the goal: front squat 4x3 and RDL 3x5 weekly. Chase bar speed, jump height, and sprint times \u2014 not a bigger squat.",
    "Strength work at RPE 7-8: no grinding reps, no training to failure. Increase by the smallest increment only when all reps are completed with good technique, sufficient speed, and ~2 reps in reserve.",
    "If jumping, sprinting, or cutting causes pain, instability, or altered mechanics: skip or regress that exercise. Do not force prescribed volume. Avoid aggressive depth jumps and maximal single-leg reactive plyometrics until tolerated.",
    "Record ankle, patellar tendon, and adductor discomfort plus fatigue and readiness before lower-body sessions. Worsening symptoms the next day are a reason to reduce subsequent loading; persistent or worsening symptoms should prompt professional assessment.",
    "Front squat with safeties or a spotter; no deliberate failed reps. Use only ankle-comfortable foot placement.",
    "Weeks 1-2: reduced plyometric volume (2 sets) while establishing tolerance. End or reduce a plyometric set if performance drops ~10% from your best comparable effort.",
-   "Jumps follow the heavy lift as a block, not alternating: finish all front-squat sets, take a few minutes, then do all vertical-jump sets (same Friday: bench first, then plyo push-ups). No 4-min contrast rests — the only long gap is the transition between blocks.",
-   "Plyometrics are speed work, not conditioning: maximal-quality reps, full recovery, never turn them into cardio. Gym plyo is capped at ~35-50 contacts/week — soccer supplies the rest.",
+   "Jumps follow the heavy lift as a block, not alternating: finish all front-squat sets, take a few minutes, then do all vertical-jump sets (same Friday: bench first, then plyo push-ups). No 4-min contrast rests \u2014 the only long gap is the transition between blocks.",
+   "Plyometrics are speed work, not conditioning: maximal-quality reps, full recovery, never turn them into cardio. Gym plyo is capped at ~35-50 contacts/week \u2014 soccer supplies the rest.",
    "Hand-timed sprint times are never compared directly with electronically timed times; the timing method is recorded with every attempt. Formal performance-test baselines come only from formal tests, never from estimates.",
    "Patellar tendon: pain up to 3-5/10 during exercise is acceptable only if it returns to baseline by the next morning. Use Spanish squat isometrics if the knee is irritable.",
-   "Copenhagen adduction 2x5/side on Thursday and Sunday — maintain it; it cuts groin injury risk. Start gradually.",
-   "Single-leg RDL and calf work stay controlled: no required rep-out, no automatic load increases."
+   "Copenhagen adduction 2x5/side on Thursday and Sunday \u2014 maintain it; it cuts groin injury risk. Start gradually.",
+   "Single-leg RDL and calf work stay controlled: no required rep-out, no automatic load increases.",
+   "Rest-period fillers are mobility only (ankle stretch on Thursday, thoracic rotation on Friday): low fatigue, never loading the muscles being trained. If a filler ever interferes with the main lift, drop the filler, not the lift."
   ],
   "workouts": [
    {
     "id": "upper-a",
-    "name": "Upper A — Upper strength + pull",
-    "notes": "Friday. Heavy bench first, then plyometric push-ups as a block after the bench — take a few minutes after your last bench set before starting. Then pull and hypertrophy work for size. ~45 min.",
+    "name": "Upper A \u2014 Upper strength + pull",
+    "notes": "Friday. Heavy bench first (with an open-book thoracic rotation in the rest between bench sets \u2014 30s per side, then rest before the next set), then plyometric push-ups as a block after the bench \u2014 take a few minutes after your last bench set before starting. Then pull and hypertrophy work for size. ~45 min.",
     "timeLimitMinutes": 60,
     "exercises": [
      {
@@ -30,8 +31,20 @@
       "sets": 3,
       "targetRir": 2,
       "cues": [
-       "80-85% of training max, 1-2 reps in reserve — no grinding",
+       "80-85% of training max, 1-2 reps in reserve \u2014 no grinding",
        "Maximum intended bar speed on every rep"
+      ]
+     },
+     {
+      "variantId": "program-thoracic-rotation",
+      "minReps": 30,
+      "maxReps": 30,
+      "sets": 3,
+      "targetRir": 0,
+      "cues": [
+       "Open the chest, breathe into the stretch",
+       "30s per side, slow and controlled",
+       "Thoracic rotation for pressing posture; do it in the bench rest, then rest before the next set"
       ]
      },
      {
@@ -41,8 +54,8 @@
       "sets": 3,
       "targetRir": 0,
       "cues": [
-       "Take a few minutes after your last bench set before starting — the first push-up should not be done fatigued",
-       "Maximum explosive intent — hands leave the floor",
+       "Take a few minutes after your last bench set before starting \u2014 the first push-up should not be done fatigued",
+       "Maximum explosive intent \u2014 hands leave the floor",
        "Full reset between reps",
        "Stop the set if push-up height drops noticeably"
       ]
@@ -54,7 +67,7 @@
       "sets": 3,
       "targetRir": 1,
       "cues": [
-       "Hard sets — 0-2 reps in reserve",
+       "Hard sets \u2014 0-2 reps in reserve",
        "Explosive pull, controlled lower"
       ]
      },
@@ -65,7 +78,7 @@
       "sets": 2,
       "targetRir": 1,
       "cues": [
-       "Hard sets for chest size — 0-2 reps in reserve",
+       "Hard sets for chest size \u2014 0-2 reps in reserve",
        "Controlled eccentric, powerful press"
       ]
      },
@@ -104,13 +117,17 @@
      [
       "seed-8c4d608fb9d28bfbf4038cca-lateral",
       "program-dead-bug"
+     ],
+     [
+      "program-barbell-bench",
+      "program-thoracic-rotation"
      ]
     ]
    },
    {
     "id": "lower-a",
-    "name": "Lower Body A — Heavy lower",
-    "notes": "Thursday. Heavy lower-body minimum dose first (front squat 4x3), then vertical jumps 4x3 as a block after the squats — take a few minutes after your last squat set before starting the jumps. Then RDL, Bulgarian split squat, Copenhagen, single-leg calf. ~45-50 min.",
+    "name": "Lower Body A \u2014 Heavy lower",
+    "notes": "Thursday. Heavy lower-body minimum dose first (front squat 4x3, with a knee-to-wall ankle stretch in the rest between squat sets \u2014 30s per side, then rest before the next set), then vertical jumps 4x3 as a block after the squats \u2014 take a few minutes after your last squat set before starting the jumps. Then RDL, Bulgarian split squat, Copenhagen, single-leg calf. ~45-50 min.",
     "timeLimitMinutes": 50,
     "exercises": [
      {
@@ -121,7 +138,19 @@
       "targetRir": 2,
       "cues": [
        "Controlled eccentric, maximum intended concentric velocity",
-       "No grinding reps — stop with ~2 reps in reserve"
+       "No grinding reps \u2014 stop with ~2 reps in reserve"
+      ]
+     },
+     {
+      "variantId": "program-ankle-mobility",
+      "minReps": 30,
+      "maxReps": 30,
+      "sets": 4,
+      "targetRir": 0,
+      "cues": [
+       "Knee tracks over toes, heel stays on the floor",
+       "30s per side, gentle stretch \u2014 no pain",
+       "Ankle mobility for squat depth; do it in the squat rest, then rest before the next set"
       ]
      },
      {
@@ -131,7 +160,7 @@
       "sets": 4,
       "targetRir": 0,
       "cues": [
-       "Take a few minutes after your last squat set before starting — the first jump should not be done fatigued",
+       "Take a few minutes after your last squat set before starting \u2014 the first jump should not be done fatigued",
        "Maximum explosive intent on every jump",
        "Reset 5-10s between jumps",
        "Use a wall touch or overhead target; record your best height",
@@ -158,7 +187,7 @@
       "targetRir": 2,
       "cues": [
        "Controlled descent, explosive ascent",
-       "60-70% effort — strength-speed, not a grinder",
+       "60-70% effort \u2014 strength-speed, not a grinder",
        "Unilateral strength and stability"
       ]
      },
@@ -170,7 +199,7 @@
       "targetRir": 1,
       "cues": [
        "3-5 seconds per rep, slow and controlled",
-       "Start gradually — 5 reps is enough at first",
+       "Start gradually \u2014 5 reps is enough at first",
        "Adductor strength and groin resilience"
       ]
      },
@@ -182,15 +211,21 @@
       "targetRir": 1,
       "cues": [
        "Full comfortable range of motion",
-       "Controlled eccentric, powerful concentric — no bouncing",
+       "Controlled eccentric, powerful concentric \u2014 no bouncing",
        "Single-leg gastrocnemius strength"
       ]
      }
+    ],
+    "supersets": [
+     [
+      "program-front-squat",
+      "program-ankle-mobility"
+     ]
     ]
    },
    {
     "id": "upper-b",
-    "name": "Upper B — Upper hypertrophy + prehab",
+    "name": "Upper B \u2014 Upper hypertrophy + prehab",
     "notes": "Sunday. Hypertrophy and prehab. No heavy legs, no high plyo. Hard sets for size (0-2 RIR), Copenhagen for groin resilience, Spanish squat if the knee is irritable. Hip-flexor/adductor mobility as part of the warm-up. ~45-60 min.",
     "timeLimitMinutes": 60,
     "exercises": [
@@ -204,7 +239,7 @@
        "program-smith-bench"
       ],
       "cues": [
-       "Hard sets for chest size — 0-2 reps in reserve",
+       "Hard sets for chest size \u2014 0-2 reps in reserve",
        "Controlled eccentric, powerful press"
       ]
      },
@@ -218,7 +253,7 @@
        "program-smith-row"
       ],
       "cues": [
-       "Hard sets for back size — 0-2 reps in reserve",
+       "Hard sets for back size \u2014 0-2 reps in reserve",
        "Full range of motion, controlled lower"
       ]
      },
@@ -232,7 +267,7 @@
        "program-barbell-overhead-press"
       ],
       "cues": [
-       "Hard sets for shoulder size — 0-2 reps in reserve"
+       "Hard sets for shoulder size \u2014 0-2 reps in reserve"
       ]
      },
      {
@@ -284,7 +319,7 @@
       "sets": 3,
       "targetRir": 0,
       "cues": [
-       "Hold at 60° knee flexion, ~70% effort",
+       "Hold at 60\u00b0 knee flexion, ~70% effort",
        "Use before lifting if the knee is irritable",
        "Isometric analgesia for the patellar tendon"
       ]
@@ -317,8 +352,8 @@
    },
    {
     "id": "lower-b",
-    "name": "Lower Body B — Power / sprint / unilateral",
-    "notes": "Saturday. Sprints and change-of-direction first, when fresh (field work can be logged separately); then broad jump (fresh horizontal power) before trap-bar jumps, unilateral strength-speed, and balance. Plyo volume is capped for tendon health — soccer supplies the rest. ~40-50 min excluding field work.",
+    "name": "Lower Body B \u2014 Power / sprint / unilateral",
+    "notes": "Saturday. Sprints and change-of-direction first, when fresh (field work can be logged separately); then broad jump (fresh horizontal power) before trap-bar jumps, unilateral strength-speed, and balance. Plyo volume is capped for tendon health \u2014 soccer supplies the rest. ~40-50 min excluding field work.",
     "timeLimitMinutes": 50,
     "exercises": [
      {
@@ -329,7 +364,7 @@
       "targetRir": 0,
       "cues": [
        "Maximum or near-maximum effort when healthy and warmed up",
-       "Full recovery between efforts — this is speed work, not conditioning",
+       "Full recovery between efforts \u2014 this is speed work, not conditioning",
        "Record each 10 m time"
       ]
      },
@@ -354,7 +389,7 @@
       "cues": [
        "Quick hip hinge and countermovement, aggressive arm swing",
        "Push the ground backward; full hip, knee and ankle extension",
-       "Land with control — measure toes to rearmost heel",
+       "Land with control \u2014 measure toes to rearmost heel",
        "Reset completely between jumps"
       ]
      },
@@ -389,7 +424,7 @@
       "targetRir": 2,
       "cues": [
        "Controlled descent, explosive ascent",
-       "60-70% effort — strength-speed, not a grinder",
+       "60-70% effort \u2014 strength-speed, not a grinder",
        "Unilateral strength and stability"
       ]
      },
@@ -611,6 +646,16 @@
     {
      "workoutId": "lower-b",
      "variantId": "program-single-leg-balance",
+     "profile": "isometric"
+    },
+    {
+     "workoutId": "lower-a",
+     "variantId": "program-ankle-mobility",
+     "profile": "isometric"
+    },
+    {
+     "workoutId": "upper-a",
+     "variantId": "program-thoracic-rotation",
      "profile": "isometric"
     }
    ],

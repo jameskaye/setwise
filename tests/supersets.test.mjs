@@ -21,6 +21,24 @@ test('unequal goals, pain pauses, skipped exercises, undo and reload',()=>{
  s.sets[1].painSeverity=1;assert.equal(nextSupersetSet(s,session,'a'),null);
  const fresh={variants:[v('a'),v('b')],sets:[]};log(fresh,'a');assert.equal(nextSupersetSet(fresh,{...session,rules:{...session.rules,skipped:['b']}},'a').variantId,'a');
 });
+test('rest-period filler: bilateral heavy lift alternates with a unilateral mobility hold for every round, then both complete',()=>{
+ // Thursday pattern: front squat (bilateral, 4 sets) supersetted with the
+ // knee-to-wall ankle stretch (unilateral, 4 sets per side). Each squat set
+ // is followed by one filler round (left + right, 30s each); after the 4th
+ // filler round both members are complete and nothing is suggested.
+ const s={variants:[v('squat',0,4),v('mobility',1,4)],sets:[]};
+ const session={id:'s',plan:['squat','mobility'],rules:{supersets:[['squat','mobility']]}};
+ for(let round=0;round<4;round++){
+   log(s,'squat');
+   assert.equal(nextSupersetSet(s,session,'squat').variantId,'mobility','after a squat set the filler is next');
+   log(s,'mobility','left');
+   assert.equal(nextSupersetSet(s,session,'mobility').variantId,'mobility','filler finishes its other side before switching');
+   assert.equal(nextSupersetSet(s,session,'mobility').side,'right');
+   log(s,'mobility','right');
+   if(round<3)assert.equal(nextSupersetSet(s,session,'mobility').variantId,'squat','after a filler round the squat is next');
+ }
+ assert.equal(nextSupersetSet(s,session,'mobility'),null,'after the 4th filler round both members are complete');
+});
 test('pair schema rejects duplicates, self-pairs and exercises outside workout',()=>{
  const w={id:'day',name:'Day',notes:'',timeLimitMinutes:null,exercises:['a','b','c'].map(variantId=>({variantId,minReps:8,maxReps:12,sets:3,targetRir:2}))};
  assert.equal(workoutTemplateSchema.safeParse({...w,supersets:[['a','b']]}).success,true);

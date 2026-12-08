@@ -420,6 +420,27 @@ test('athletic front squat uses a fixed intensity and TM, not the SBS tables',()
   assert.equal(jump.sets,2,'weeks 1-2 run reduced plyometric volume (2 sets)');
 });
 
+test('contrast pair moves together in block weeks 1-2: both members capped at 2, equal at 4 after',()=>{
+  const fs={id:'front-squat',name:'Front squat',unilateral:0,increment:5,minReps:3,maxReps:3,defaultSets:4};
+  const vj={id:'vert-jump',name:'Standing vertical jump',unilateral:0,increment:5,minReps:3,maxReps:3,defaultSets:4};
+  const r={name:'test',notes:'',constraints:[],program:{id:'cycle',athleticBlock:{startWeek:1,length:8,deloadWeek:5},lifts:[
+    {workoutId:'la',variantId:'front-squat',profile:'athletic',trainingMax:255,intensity:0.8},
+    {workoutId:'la',variantId:'vert-jump',profile:'plyometric'}]},
+    workouts:[{id:'la',exercises:[{variantId:'front-squat',sets:4,minReps:3,maxReps:3,targetRir:2},{variantId:'vert-jump',sets:4,minReps:3,maxReps:3,targetRir:0}],contrast:{pair:['front-squat','vert-jump'],restAfterFirst:60,restAfterSecond:120}}]};
+  const s={variants:[fs,vj],sessions:[],sets:[]};
+  // Block week 1: the pair is capped together at 2 sets each — the squat
+  // must not stay at 4 while the jump drops to 2.
+  let session={id:'s0',status:'active',rules:{program:buildProgramSession(r,'la',s)},plan:['front-squat','vert-jump']};
+  assert.equal(session.rules.program.lifts.find(l=>l.variantId==='front-squat').sets,2,'block week 1: squat capped to 2 with its contrast partner');
+  assert.equal(session.rules.program.lifts.find(l=>l.variantId==='vert-jump').sets,2,'block week 1: jump capped to 2');
+  // Advance to block week 3: the pair is back to equal full volume.
+  advanceWeek(r,s,'la');advanceWeek(r,s,'la');
+  assert.equal(athleticBlockWeek(r,'la',s.sessions),3,'block week 3');
+  session={id:'s2',status:'active',rules:{program:buildProgramSession(r,'la',s)},plan:['front-squat','vert-jump']};
+  assert.equal(session.rules.program.lifts.find(l=>l.variantId==='front-squat').sets,4,'block week 3: squat back to 4');
+  assert.equal(session.rules.program.lifts.find(l=>l.variantId==='vert-jump').sets,4,'block week 3: jump back to 4, equal to the squat');
+});
+
 test('athletic block deload at week 5 cuts volume and holds progression',()=>{
   const fs={id:'front-squat',name:'Front squat',unilateral:0,increment:5,minReps:3,maxReps:3,defaultSets:4};
   const vj={id:'vert-jump',name:'Standing vertical jump',unilateral:0,increment:5,minReps:3,maxReps:3,defaultSets:4};

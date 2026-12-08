@@ -22,6 +22,7 @@ test('e2e: real research-template routine saves and prescribes correctly', async
       ['program-front-squat', 'Front squat', false, 'total load', 5, 3, 3, 4],
       ['program-vertical-jump', 'Standing vertical jump', false, 'total load', 5, 3, 3, 4],
       ['program-barbell-rdl', 'Barbell Romanian deadlift', false, 'total load', 5, 5, 5, 3],
+      ['program-sliding-leg-curl', 'Sliding leg curl', false, 'total load', 1, 8, 12, 2],
       ['program-nordic-curl', 'Assisted Nordic hamstring curl', false, 'total load', 5, 5, 5, 2],
       ['program-copenhagen', 'Short-lever Copenhagen hip raise', true, 'total load', 1, 5, 5, 2],
       ['program-single-leg-slant-calf', 'Single-leg slant-board dumbbell calf raise', true, 'total load', 5, 8, 10, 2],
@@ -70,21 +71,27 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     const liftsOf = async () => Object.fromEntries((await active()).rules.program.lifts.map(l => [l.variantId, l]));
 
     // Thursday — Lower A: heavy lower + contrast. Front squat 205, RDL 205,
-    // Copenhagen 5 reps (Harøy), single-leg calf 40.
+    // Copenhagen 5 reps (Harøy), single-leg calf 40. In block week 1 the
+    // contrast pair is capped together at 2 sets each (squat AND jump).
     let sid = await startWorkout('lower-a', 'Lower Body A');
     let s = await active();
-    assert.deepEqual(s.plan, ['program-front-squat','program-vertical-jump','program-barbell-rdl','program-nordic-curl','program-copenhagen','program-single-leg-slant-calf'], 'Lower A order matches the template');
+    assert.deepEqual(s.plan, ['program-front-squat','program-vertical-jump','program-barbell-rdl','program-bulgarian-split-squat','program-sliding-leg-curl','program-copenhagen','program-single-leg-slant-calf'], 'Lower A order matches the template (Bulgarian after RDL, sliding leg curl in place of Nordic)');
     assert.deepEqual(s.rules.contrast, {pair:['program-front-squat','program-vertical-jump'], restAfterFirst:60, restAfterSecond:120});
     let lifts = await liftsOf();
     assert.equal(lifts['program-front-squat'].weight.both, 205, 'front squat 205 for triples');
-    assert.equal(lifts['program-front-squat'].sets, 4);
+    assert.equal(lifts['program-front-squat'].sets, 2, 'week 1: squat capped to 2 with its contrast partner, not 4');
     assert.equal(lifts['program-vertical-jump'].weight.both, 0, 'jump is bodyweight');
     assert.equal(lifts['program-vertical-jump'].sets, 2, 'weeks 1-2 reduced plyo volume');
     assert.equal(lifts['program-barbell-rdl'].weight.both, 205, 'RDL starts at 205');
     assert.equal(lifts['program-barbell-rdl'].sets, 3);
     assert.equal(lifts['program-barbell-rdl'].reps, 5, 'RDL 3x5');
-    assert.equal(lifts['program-nordic-curl'].sets, 2, 'Nordic 2x5 on Thursday');
-    assert.equal(lifts['program-nordic-curl'].reps, 5);
+    assert.equal(lifts['program-bulgarian-split-squat'].weight.left, 40, 'Bulgarian 40 per dumbbell on Thursday too');
+    assert.equal(lifts['program-bulgarian-split-squat'].sets, 2, 'Bulgarian 2x6/leg on Thursday');
+    assert.equal(lifts['program-bulgarian-split-squat'].reps, 6, 'Bulgarian 2x6/leg on Thursday');
+    assert.equal(lifts['program-sliding-leg-curl'].weight.both, 0, 'sliding leg curl is bodyweight');
+    assert.equal(lifts['program-sliding-leg-curl'].sets, 2, 'sliding leg curl 2x8-12 replaces the Nordic');
+    assert.equal(lifts['program-sliding-leg-curl'].reps, 8, 'sliding leg curl work sets at 8');
+    assert.ok(!('program-nordic-curl' in lifts), 'Nordic is out of Lower A (no machine)');
     assert.equal(lifts['program-copenhagen'].reps, 5, 'Copenhagen 2x5/side (Harøy reps, not holds)');
     assert.equal(lifts['program-copenhagen'].sets, 2);
     assert.equal(lifts['program-single-leg-slant-calf'].weight.left, 40, 'single-leg calf 40');
@@ -101,7 +108,7 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     assert.equal(bench.profile, 'athletic', 'bench is athletic profile for contrast, not SBS main');
     assert.equal(bench.trainingMax.both, 250, 'bench TM unchanged from real history');
     assert.equal(bench.weight.both, 205, '82% of 250 for triples');
-    assert.equal(bench.sets, 3);
+    assert.equal(bench.sets, 2, 'week 1: bench capped to 2 with its contrast partner, not 3');
     assert.equal(lifts['program-plyo-pushup'].weight.both, 0, 'plyo push-up is bodyweight');
     assert.equal(lifts['program-plyo-pushup'].sets, 2, 'weeks 1-2 reduced plyo volume');
     assert.equal(lifts['program-pendlay-row'].weight.both, 140, 'Pendlay row 140 from history');

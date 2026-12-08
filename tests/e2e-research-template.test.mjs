@@ -37,7 +37,7 @@ test('e2e: research-template weekly dose, Friday contrast, bench isolation', asy
         return n + ex.sets * ex.minReps * sides;
       }, 0);
     assert.ok(contacts >= 35 && contacts <= 50, `weekly gym plyo contacts ${contacts} within 35-50`);
-    assert.equal(contacts, 42, 'plyo contacts: CMJ 9 + trap-bar 12 + broad 9 + skater 12 = 42');
+    assert.equal(contacts, 45, 'plyo contacts: CMJ 12 + trap-bar 12 + broad 9 + skater 12 = 45');
 
     // --- Bench isolation: no linked variants on the Friday bench, so Smith
     // clearances can never inflate the barbell bench TM again. ---
@@ -55,10 +55,13 @@ test('e2e: research-template weekly dose, Friday contrast, bench isolation', asy
       assert.equal(ex.sets, 2, 'Copenhagen 2 sets per side');
     }
 
-    // --- Nordic is Thursday-only (2x/week is the hamstring-prevention ideal;
-    // the template places it on Thursday and the Saturday slot was removed). ---
-    assert.equal(lifts.filter(l => l.variantId === 'program-nordic-curl').length, 1, 'Nordic curl appears once (Thursday)');
-    assert.equal(lifts.find(l => l.variantId === 'program-nordic-curl').workoutId, 'lower-a');
+    // --- Sliding leg curl is Thursday-only: it replaced the Nordic (no
+    // machine), keeping the knee-flexion eccentric hamstring dose on
+    // Thursday. The Nordic variant stays in the catalog but is in no workout.
+    assert.equal(lifts.filter(l => l.variantId === 'program-nordic-curl').length, 0, 'Nordic curl is in no workout (no machine)');
+    assert.equal(lifts.filter(l => l.variantId === 'program-sliding-leg-curl').length, 1, 'sliding leg curl appears once (Thursday)');
+    assert.equal(lifts.find(l => l.variantId === 'program-sliding-leg-curl').workoutId, 'lower-a');
+    assert.equal(lifts.find(l => l.variantId === 'program-sliding-leg-curl').profile, 'controlled', 'sliding leg curl is controlled (eccentric quality, no rep-out grind)');
 
     // --- Save and start the Friday session: the contrast pair is a paired
     // block with the correct rest, and bench prescribes 205. The save
@@ -69,6 +72,7 @@ test('e2e: research-template weekly dose, Friday contrast, bench isolation', asy
       ['program-front-squat', 'Front squat', false, 'total load', 5, 3, 3, 4],
       ['program-vertical-jump', 'Standing vertical jump', false, 'total load', 5, 3, 3, 4],
       ['program-barbell-rdl', 'Barbell Romanian deadlift', false, 'total load', 5, 5, 5, 3],
+      ['program-sliding-leg-curl', 'Sliding leg curl', false, 'total load', 1, 8, 12, 2],
       ['program-nordic-curl', 'Assisted Nordic hamstring curl', false, 'total load', 5, 5, 5, 2],
       ['program-copenhagen', 'Short-lever Copenhagen hip raise', true, 'total load', 1, 5, 5, 2],
       ['program-single-leg-slant-calf', 'Single-leg slant-board dumbbell calf raise', true, 'total load', 5, 8, 10, 2],

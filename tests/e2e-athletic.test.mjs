@@ -49,7 +49,7 @@ test('e2e: athletic block — contrast pair, metrics', async () => {
     const fs = s.rules.program.lifts.find(l => l.variantId === 'program-front-squat');
     assert.equal(fs.trainingMax.both, 255, 'front squat TM seeded from real performance');
     assert.equal(fs.weight.both, 205, '80% of 255 for triples');
-    assert.equal(fs.sets, 4);
+    assert.equal(fs.sets, 2, 'weeks 1-2: squat capped to 2 with its contrast partner');
     const vj = s.rules.program.lifts.find(l => l.variantId === 'program-vertical-jump');
     assert.equal(vj.weight.both, 0, 'vertical jump is bodyweight');
     assert.equal(vj.sets, 2, 'weeks 1-2 run reduced plyometric volume');

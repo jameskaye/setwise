@@ -239,8 +239,14 @@ export function buildProgramSession(routine:Routine,workoutId:string,state:Snaps
     const deloadWeek=athletic||performance||isometric?blockDeload:isDeload(week);
     const accDeload=blockWeek!==null?blockDeload:isDeload(week);
     const deloadSets=(n:number)=>Math.max(1,Math.ceil(n*.65));
+    // A contrast pair moves together in block weeks 1-2: the reduced
+    // plyometric volume caps BOTH members at 2 sets. Capping only the
+    // performance member (jump) while the athletic member (squat) stayed
+    // at 4 decoupled the pair — 4 squat sets against 2 jump sets.
+    const inContrastPair=(template.contrast?.pair??[]).some(v=>v===p.variantId);
+    const earlyBlock=blockWeek!==null&&blockWeek<=2;
     const liftSets=athletic||performance||isometric
-      ?(deloadWeek?deloadSets(p.sets):performance&&blockWeek!==null&&blockWeek<=2?Math.min(2,p.sets):p.sets)
+      ?(deloadWeek?deloadSets(p.sets):(performance||(athletic&&inContrastPair))&&earlyBlock?Math.min(2,p.sets):p.sets)
       :rtf?p.sets:accDeload?Math.max(1,Math.ceil(p.sets/2)):p.sets;
     const lift:ProgramLift={variantId:v.id,profile,sets:liftSets,
       reps:rtf?(isDeload(week)?schedule[1]:schedule[2]):p.minReps,maxReps:rtf?(isDeload(week)?schedule[1]:schedule[2]):p.maxReps,

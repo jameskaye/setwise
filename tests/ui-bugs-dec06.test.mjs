@@ -253,9 +253,10 @@ test('L3: exercises tab search filters the catalog',async()=>{
   for(const name of ['Dumbbell bench press','Hammer curl','Pull-up','Leg press'])assert.match(html,new RegExp(name));
 });
 
-// L4 (UI): the Plan tab shows the week Thu–Sun with contrast pairs and
-// the linked variants' own program configs.
-test('L4: plan tab orders Thu–Sun and shows contrast + linked configs',async()=>{
+// L4 (UI): the Plan tab shows the week Thu–Sun with the linked variants'
+// own program configs — and no contrast pairs, now that the contrast
+// pairing is nixed (jumps follow the heavy lift as a sequential block).
+test('L4: plan tab orders Thu–Sun and shows linked configs, no contrast',async()=>{
   const {SavedRoutineSection}=await vite.ssrLoadModule('/app/workout-app.tsx');
   const names={'program-barbell-bench':'Barbell bench press','program-plyo-pushup':'Plyometric push-up','program-front-squat':'Front squat','program-vertical-jump':'Vertical jump','program-barbell-rdl':'Barbell RDL','program-nordic-curl':'Nordic curl','program-copenhagen':'Copenhagen','program-single-leg-slant-calf':'Single-leg slant calf raise','program-pendlay-row':'Pendlay row','program-incline-db-press':'Incline dumbbell press','program-dead-bug':'Dead bug','program-accel-sprint':'Acceleration sprint','program-cod-drill':'COD drill','program-trap-bar-jump':'Trap-bar jump','program-broad-jump':'Broad jump','program-skater-bound':'Skater bound','program-bulgarian-split-squat':'Bulgarian split squat','program-lateral-lunge':'Lateral lunge','program-single-leg-balance':'Single-leg balance','program-smith-bench':'Smith bench press','program-smith-row':'Smith row','program-smith-shoulder-press':'Smith shoulder press','program-barbell-overhead-press':'Barbell overhead press','program-pullup':'Pull-up','program-spanish-squat':'Spanish squat','program-reverse-crunch':'Reverse crunch','seed-8c4d608fb9d28bfbf4038cca-bench':'Dumbbell bench press','seed-8c4d608fb9d28bfbf4038cca-row':'Single-arm dumbbell row','seed-8c4d608fb9d28bfbf4038cca-lateral':'Dumbbell lateral raise','seed-8c4d608fb9d28bfbf4038cca-curl':'Dumbbell curl'};
   const ids=new Set();
@@ -264,8 +265,8 @@ test('L4: plan tab orders Thu–Sun and shows contrast + linked configs',async()
   const html=renderToStaticMarkup(React.createElement(SavedRoutineSection,{routine:fixture,variants}));
   const at=s=>html.indexOf(s);
   assert.ok(at('Thu ·')>-1&&at('Thu ·')<at('Fri ·')&&at('Fri ·')<at('Sat ·')&&at('Sat ·')<at('Sun ·'),'week order Thu, Fri, Sat, Sun');
-  assert.match(html,/Contrast: Barbell bench press ↔ Plyometric push-up · 240s after Barbell bench press \/ 120s after Plyometric push-up/);
-  assert.match(html,/Contrast: Front squat ↔ Vertical jump · 240s after Front squat \/ 120s after Vertical jump/);
+  assert.doesNotMatch(html,/Contrast:/,'no contrast pairs shown now the pairing is nixed');
+  assert.match(html,/Superset: Dumbbell lateral raise ↔ Dead bug/,'the remaining Friday superset still shows');
   assert.match(html,/Linked: Smith bench press — auxiliary · TM override 230 lb/);
   assert.match(html,/Linked: Smith row — auxiliary · TM override 180 lb/);
   assert.match(html,/Linked: Barbell overhead press — main · TM 160 lb/);

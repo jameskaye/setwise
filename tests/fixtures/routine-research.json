@@ -1,7 +1,7 @@
 {
  "routine": {
   "name": "Soccer athletic performance — 8-week block",
-  "notes": "Research-backed template for indoor 5v5 soccer (gym Thu-Sun; soccer Sun futsal + Wed work league; ball-work practice Tue). Heavy legs are a minimum dose (~6-7 sets/week at 80%+), not the goal — chase bar speed, jump height, and sprint times. Thu: heavy lower + front-squat/vertical-jump contrast. Fri: bench + plyo push-up contrast, pull, hypertrophy. Sat: power, sprints, unilateral work. Sun: upper hypertrophy + prehab (no heavy legs, no high plyo). Move workouts for soccer, soreness, or recovery; avoid maximal lower-body power right before important games. 8-week block: weeks 1-2 baselines, technique, tolerance (reduced plyo volume); weeks 3-4 conservative progression; week 5 deload (volume -30-40%); weeks 6-8 resume progression with faster execution; end of week 8 reassess vs baseline. Performance tests (vertical jump, broad jump, 10m sprint, 5-10-5 shuttle) every ~2 weeks, before lifting, when recovered. Upper-body history and all previous workout data are unchanged.",
+  "notes": "Research-backed template for indoor 5v5 soccer (gym Thu-Sun; soccer Sun futsal + Wed work league; ball-work practice Tue). Heavy legs are a minimum dose (~6-7 sets/week at 80%+), not the goal — chase bar speed, jump height, and sprint times. Thu: heavy lower, then vertical jumps as a block after the squats. Fri: bench, then plyo push-ups as a block after the bench, pull, hypertrophy. Sat: power, sprints, unilateral work. Sun: upper hypertrophy + prehab (no heavy legs, no high plyo). Move workouts for soccer, soreness, or recovery; avoid maximal lower-body power right before important games. 8-week block: weeks 1-2 baselines, technique, tolerance (reduced plyo volume); weeks 3-4 conservative progression; week 5 deload (volume -30-40%); weeks 6-8 resume progression with faster execution; end of week 8 reassess vs baseline. Performance tests (vertical jump, broad jump, 10m sprint, 5-10-5 shuttle) every ~2 weeks, before lifting, when recovered. Upper-body history and all previous workout data are unchanged.",
   "constraints": [
    "Heavy lower body is a minimum dose, not the goal: front squat 4x3 and RDL 3x5 weekly. Chase bar speed, jump height, and sprint times — not a bigger squat.",
    "Strength work at RPE 7-8: no grinding reps, no training to failure. Increase by the smallest increment only when all reps are completed with good technique, sufficient speed, and ~2 reps in reserve.",
@@ -9,7 +9,7 @@
    "Record ankle, patellar tendon, and adductor discomfort plus fatigue and readiness before lower-body sessions. Worsening symptoms the next day are a reason to reduce subsequent loading; persistent or worsening symptoms should prompt professional assessment.",
    "Front squat with safeties or a spotter; no deliberate failed reps. Use only ankle-comfortable foot placement.",
    "Weeks 1-2: reduced plyometric volume (2 sets) while establishing tolerance. End or reduce a plyometric set if performance drops ~10% from your best comparable effort.",
-   "Contrast pairs: front squat + vertical jump (4 min after squats, 2 min after jumps); bench + plyometric push-up (4 min after bench, 2 min after push-ups). Reset fully between explosive reps. Short rests (0-3 min) after a heavy set hurt jump height — never shorten the 4-min rest to save time.",
+   "Jumps follow the heavy lift as a block, not alternating: finish all front-squat sets, take a few minutes, then do all vertical-jump sets (same Friday: bench first, then plyo push-ups). No 4-min contrast rests — the only long gap is the transition between blocks.",
    "Plyometrics are speed work, not conditioning: maximal-quality reps, full recovery, never turn them into cardio. Gym plyo is capped at ~35-50 contacts/week — soccer supplies the rest.",
    "Hand-timed sprint times are never compared directly with electronically timed times; the timing method is recorded with every attempt. Formal performance-test baselines come only from formal tests, never from estimates.",
    "Patellar tendon: pain up to 3-5/10 during exercise is acceptable only if it returns to baseline by the next morning. Use Spanish squat isometrics if the knee is irritable.",
@@ -19,8 +19,8 @@
   "workouts": [
    {
     "id": "upper-a",
-    "name": "Upper A — Upper contrast + pull",
-    "notes": "Friday. Bench contrast first: heavy bench, then plyometric push-ups, 4 min after bench, 2 min after push-ups. Then pull and hypertrophy work for size. ~45-60 min.",
+    "name": "Upper A — Upper strength + pull",
+    "notes": "Friday. Heavy bench first, then plyometric push-ups as a block after the bench — take a few minutes after your last bench set before starting. Then pull and hypertrophy work for size. ~45 min.",
     "timeLimitMinutes": 60,
     "exercises": [
      {
@@ -31,8 +31,7 @@
       "targetRir": 2,
       "cues": [
        "80-85% of training max, 1-2 reps in reserve — no grinding",
-       "Maximum intended bar speed on every rep",
-       "4 min rest, then plyometric push-ups"
+       "Maximum intended bar speed on every rep"
       ]
      },
      {
@@ -42,6 +41,7 @@
       "sets": 3,
       "targetRir": 0,
       "cues": [
+       "Take a few minutes after your last bench set before starting — the first push-up should not be done fatigued",
        "Maximum explosive intent — hands leave the floor",
        "Full reset between reps",
        "Stop the set if push-up height drops noticeably"
@@ -102,28 +102,16 @@
     ],
     "supersets": [
      [
-      "program-barbell-bench",
-      "program-plyo-pushup"
-     ],
-     [
       "seed-8c4d608fb9d28bfbf4038cca-lateral",
       "program-dead-bug"
      ]
-    ],
-    "contrast": {
-     "pair": [
-      "program-barbell-bench",
-      "program-plyo-pushup"
-     ],
-     "restAfterFirst": 240,
-     "restAfterSecond": 120
-    }
+    ]
    },
    {
     "id": "lower-a",
-    "name": "Lower Body A — Heavy lower + contrast",
-    "notes": "Thursday. Contrast block first: front squat, then vertical jumps (equal sets). Heavy lower-body minimum dose (front squat + RDL), then Bulgarian split squat. Then Copenhagen, single-leg calf. ~55-60 min.",
-    "timeLimitMinutes": 60,
+    "name": "Lower Body A — Heavy lower",
+    "notes": "Thursday. Heavy lower-body minimum dose first (front squat 4x3), then vertical jumps 4x3 as a block after the squats — take a few minutes after your last squat set before starting the jumps. Then RDL, Bulgarian split squat, Copenhagen, single-leg calf. ~45-50 min.",
+    "timeLimitMinutes": 50,
     "exercises": [
      {
       "variantId": "program-front-squat",
@@ -133,8 +121,7 @@
       "targetRir": 2,
       "cues": [
        "Controlled eccentric, maximum intended concentric velocity",
-       "No grinding reps — stop with ~2 reps in reserve",
-       "4 min rest, then vertical jumps"
+       "No grinding reps — stop with ~2 reps in reserve"
       ]
      },
      {
@@ -144,6 +131,7 @@
       "sets": 4,
       "targetRir": 0,
       "cues": [
+       "Take a few minutes after your last squat set before starting — the first jump should not be done fatigued",
        "Maximum explosive intent on every jump",
        "Reset 5-10s between jumps",
        "Use a wall touch or overhead target; record your best height",
@@ -198,21 +186,7 @@
        "Single-leg gastrocnemius strength"
       ]
      }
-    ],
-    "supersets": [
-     [
-      "program-front-squat",
-      "program-vertical-jump"
-     ]
-    ],
-    "contrast": {
-     "pair": [
-      "program-front-squat",
-      "program-vertical-jump"
-     ],
-     "restAfterFirst": 240,
-     "restAfterSecond": 120
-    }
+    ]
    },
    {
     "id": "upper-b",

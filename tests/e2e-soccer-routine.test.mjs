@@ -62,6 +62,15 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     assert.doesNotMatch(routine.notes, /Mon-Wed/, 'routine notes no longer say soccer Mon-Wed');
     assert.match(routine.notes, /Sun futsal \+ Wed work league/, 'notes say Sun futsal + Wed work league');
     assert.match(routine.notes, /ball-work practice Tue/, 'notes say ball-work practice Tue');
+    // The jumps follow the heavy lift as a block: the template carries a
+    // transition cue on each jump exercise and no contrast pairing anywhere.
+    const lowerA = routine.workouts.find(w => w.id === 'lower-a');
+    const upperA = routine.workouts.find(w => w.id === 'upper-a');
+    assert.equal(lowerA.contrast, undefined, 'no contrast pairing in the Lower A template');
+    assert.equal(upperA.contrast, undefined, 'no contrast pairing in the Upper A template');
+    assert.match(lowerA.exercises.find(e => e.variantId === 'program-vertical-jump').cues.join(' '), /Take a few minutes after your last squat set/, 'vertical jump carries the transition cue');
+    assert.match(upperA.exercises.find(e => e.variantId === 'program-plyo-pushup').cues.join(' '), /Take a few minutes after your last bench set/, 'plyo push-up carries the transition cue');
+    assert.equal(lowerA.timeLimitMinutes, 50, 'Thursday time limit back to 50 min now the contrast block is gone');
     // The test DB starts at week 1, so the block starts at week 1 here.
     routine.program.athleticBlock.startWeek = 1;
     const save = await post({action:'save_routine', requestId:crypto.randomUUID(), expectedRevision:0, reason:'research template e2e', routine});
@@ -75,21 +84,25 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     };
     const liftsOf = async () => Object.fromEntries((await active()).rules.program.lifts.map(l => [l.variantId, l]));
 
-    // Thursday — Lower A: heavy lower + contrast. Front squat 205, RDL 205,
-    // Copenhagen 5 reps (Harøy), single-leg calf 40. In block week 1 the
-    // contrast pair is capped together at 2 sets each (squat AND jump).
+    // Thursday — Lower A: heavy lower, then the jumps as a block after
+    // the squats. Front squat 205, RDL 205, Copenhagen 5 reps (Harøy),
+    // single-leg calf 40. No contrast pairing: the squat and the jump are
+    // sequential, not alternating, so there is no 4-min rest and no
+    // pair-together cap — in block week 1 the squat stays 4 sets while the
+    // jump alone is capped to 2 by the reduced plyo volume.
     // No sliding leg curl: RDL is enough hamstring work.
     let sid = await startWorkout('lower-a', 'Lower Body A');
     let s = await active();
-    assert.deepEqual(s.plan, ['program-front-squat','program-vertical-jump','program-barbell-rdl','program-bulgarian-split-squat','program-copenhagen','program-single-leg-slant-calf'], 'Lower A order matches the template (Bulgarian after RDL, no sliding leg curl)');
-    assert.deepEqual(s.rules.contrast, {pair:['program-front-squat','program-vertical-jump'], restAfterFirst:240, restAfterSecond:120});
-    // Regression: 0-3 min rest after a heavy set hurts jump height (ES -0.25);
-    // the squat->jump rest must stay at 4 min minimum.
-    assert.ok(s.rules.contrast.restAfterFirst >= 240, 'squat->jump rest is at least 4 min');
-    assert.equal(s.rules.contrast.restAfterSecond, 120, 'jump->squat rest stays ~2 min');
+    assert.deepEqual(s.plan, ['program-front-squat','program-vertical-jump','program-barbell-rdl','program-bulgarian-split-squat','program-copenhagen','program-single-leg-slant-calf'], 'Lower A order matches the template (squat first, then jumps as a block; Bulgarian after RDL, no sliding leg curl)');
+    assert.ok(s.plan.indexOf('program-front-squat') < s.plan.indexOf('program-vertical-jump'), 'Thursday lineup is squat then jump, sequential not paired');
+    // Regression: the 4-min contrast rests are gone — no contrast pairing
+    // in the session rules, and no superset pairing between squat and jump,
+    // so the app never alternates them and never prescribes a 4-min rest.
+    assert.equal(s.rules.contrast, undefined, 'no contrast pairing on Thursday: jumps follow the squats as a block');
+    assert.ok(!(s.rules.supersets ?? []).some(p => p.includes('program-front-squat') && p.includes('program-vertical-jump')), 'squat and jump are not supersetted');
     let lifts = await liftsOf();
     assert.equal(lifts['program-front-squat'].weight.both, 205, 'front squat 205 for triples');
-    assert.equal(lifts['program-front-squat'].sets, 2, 'week 1: squat capped to 2 with its contrast partner, not 4');
+    assert.equal(lifts['program-front-squat'].sets, 4, 'week 1: squat stays 4 — no contrast pair, so the pair-together cap does not apply');
     assert.equal(lifts['program-vertical-jump'].weight.both, 0, 'jump is bodyweight');
     assert.equal(lifts['program-vertical-jump'].sets, 2, 'weeks 1-2 reduced plyo volume');
     assert.equal(lifts['program-barbell-rdl'].weight.both, 205, 'RDL starts at 205');
@@ -105,21 +118,21 @@ test('e2e: real research-template routine saves and prescribes correctly', async
     assert.equal(lifts['program-single-leg-slant-calf'].weight.left, 40, 'single-leg calf 40');
     assert.equal((await post({action:'finish', sessionId:sid})).status, 200);
 
-    // Friday — Upper A: bench contrast. Bench 205 (82% of TM 250), plyo
-    // push-up bodyweight, contrast rest 120/120, Pendlay 140.
+    // Friday — Upper A: heavy bench, then plyo push-ups as a block after
+    // the bench. Bench 205 (82% of TM 250), plyo push-up bodyweight.
+    // No contrast pairing here either: sequential, no 4-min rest.
     sid = await startWorkout('upper-a', 'Upper A');
     s = await active();
     assert.deepEqual(s.plan, ['program-barbell-bench','program-plyo-pushup','program-pendlay-row','program-incline-db-press','seed-8c4d608fb9d28bfbf4038cca-lateral','seed-8c4d608fb9d28bfbf4038cca-curl','program-dead-bug'], 'Upper A order matches the template');
-    assert.deepEqual(s.rules.contrast, {pair:['program-barbell-bench','program-plyo-pushup'], restAfterFirst:240, restAfterSecond:120}, 'bench contrast pair: 4 min after bench, 2 min after push-ups');
-    // Regression: the 2-min bench->plyo rest was also inside the detrimental
-    // 0-3 min window — it must stay at 4 min minimum.
-    assert.ok(s.rules.contrast.restAfterFirst >= 240, 'bench->plyo rest is at least 4 min');
+    assert.ok(s.plan.indexOf('program-barbell-bench') < s.plan.indexOf('program-plyo-pushup'), 'Friday lineup is bench then plyo push-ups, sequential not paired');
+    assert.equal(s.rules.contrast, undefined, 'no contrast pairing on Friday: plyo push-ups follow the bench as a block');
+    assert.ok(!(s.rules.supersets ?? []).some(p => p.includes('program-barbell-bench') && p.includes('program-plyo-pushup')), 'bench and plyo push-ups are not supersetted');
     lifts = await liftsOf();
     const bench = lifts['program-barbell-bench'];
-    assert.equal(bench.profile, 'athletic', 'bench is athletic profile for contrast, not SBS main');
+    assert.equal(bench.profile, 'athletic', 'bench is athletic profile, not SBS main');
     assert.equal(bench.trainingMax.both, 250, 'bench TM unchanged from real history');
     assert.equal(bench.weight.both, 205, '82% of 250 for triples');
-    assert.equal(bench.sets, 2, 'week 1: bench capped to 2 with its contrast partner, not 3');
+    assert.equal(bench.sets, 3, 'week 1: bench stays 3 — no contrast pair, so the pair-together cap does not apply');
     assert.equal(lifts['program-plyo-pushup'].weight.both, 0, 'plyo push-up is bodyweight');
     assert.equal(lifts['program-plyo-pushup'].sets, 2, 'weeks 1-2 reduced plyo volume');
     assert.equal(lifts['program-pendlay-row'].weight.both, 140, 'Pendlay row 140 from history');

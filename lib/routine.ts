@@ -89,7 +89,7 @@ export function reorderRoutineExercises(routine:Routine, workoutId:string, planO
 }
 
 // The research-template week runs Thu–Sun: heavy lower Thursday, upper
-// contrast Friday, power/sprint Saturday, hypertrophy + prehab Sunday.
+// strength Friday, power/sprint Saturday, hypertrophy + prehab Sunday.
 // The stored routine lists the workouts in creation order (upper-a first),
 // so the Plan tab must order them by weekday, not by stored position.
 // Unknown workout ids keep their stored order after the known days.

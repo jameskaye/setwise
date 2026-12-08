@@ -5,8 +5,9 @@ import {accountHarness} from './account-harness.mjs';
 
 // End-to-end: the research template's weekly dose and guardrails hold in the
 // real routine — ~6-7 heavy lower sets, ~35-50 gym plyo contacts, the Friday
-// upper-contrast pair, and the bench TM isolated from the Smith bench.
-test('e2e: research-template weekly dose, Friday contrast, bench isolation', async () => {
+// bench followed by plyo push-ups as a sequential block (no contrast
+// pairing), and the bench TM isolated from the Smith bench.
+test('e2e: research-template weekly dose, Friday sequential block, bench isolation', async () => {
   const h = await accountHarness();
   try {
     const cookie = (await h.login(h.loginKey)).headers.get('set-cookie').split(';')[0];
@@ -63,9 +64,10 @@ test('e2e: research-template weekly dose, Friday contrast, bench isolation', asy
     assert.equal(lifts.filter(l => l.variantId === 'program-nordic-curl').length, 0, 'Nordic curl is in no workout (no machine)');
     assert.equal(lifts.filter(l => l.variantId === 'program-sliding-leg-curl').length, 0, 'sliding leg curl is in no workout (RDL is enough hamstring work)');
 
-    // --- Save and start the Friday session: the contrast pair is a paired
-    // block with the correct rest, and bench prescribes 205. The save
-    // validates the whole routine, so every variant it references must exist.
+    // --- Save and start the Friday session: bench first, then plyo
+    // push-ups as a sequential block — no contrast pairing, no superset
+    // pairing, no 4-min rest. The save validates the whole routine, so
+    // every variant it references must exist.
     const mk = (id, name, unilateral, loadMode, increment, minReps, maxReps, sets) =>
       post({action:'variant', id, exerciseId:'', baseName:name, name, equipment:'Barbell', unilateral, loadMode, increment, minReps, maxReps, defaultSets:sets});
     for (const [id, name, uni, load, inc, min, max, sets] of [
@@ -110,11 +112,11 @@ test('e2e: research-template weekly dose, Friday contrast, bench isolation', asy
     const plan = routine.workouts.find(w => w.id === 'upper-a').exercises.map(e => e.variantId);
     assert.equal((await post({action:'start', id:sid, name:'Upper A', plan, workoutId:'upper-a', expectedRoutineRevision:1})).status, 200, 'start Friday');
     const s = await active();
-    assert.deepEqual(s.rules.contrast, {pair:['program-barbell-bench','program-plyo-pushup'], restAfterFirst:240, restAfterSecond:120}, 'bench + plyo push-up contrast pair, 4 min after bench');
-    assert.ok(s.rules.contrast.restAfterFirst >= 240, 'bench->plyo rest is at least 4 min (0-3 min is detrimental to jump height)');
-    assert.deepEqual(s.rules.supersets, [['program-barbell-bench','program-plyo-pushup'],['seed-8c4d608fb9d28bfbf4038cca-lateral','program-dead-bug']], 'contrast pair is also a superset');
+    assert.equal(s.rules.contrast, undefined, 'no contrast pairing on Friday: plyo push-ups follow the bench as a block');
+    assert.deepEqual(s.rules.supersets, [['seed-8c4d608fb9d28bfbf4038cca-lateral','program-dead-bug']], 'only the lateral/dead-bug superset remains; bench and plyo are sequential, not paired');
     const liftsOf = Object.fromEntries(s.rules.program.lifts.map(l => [l.variantId, l]));
     assert.equal(liftsOf['program-barbell-bench'].weight.both, 205, 'bench 205 for triples');
+    assert.equal(liftsOf['program-barbell-bench'].sets, 3, 'bench 3 sets — no contrast pair, so the pair-together cap does not apply');
     assert.equal(liftsOf['program-plyo-pushup'].weight.both, 0, 'plyo push-up is bodyweight');
     assert.equal(liftsOf['program-plyo-pushup'].sets, 2, 'plyo push-up 3x3-5, reduced to 2 sets in weeks 1-2');
     assert.equal((await post({action:'finish', sessionId:sid})).status, 200);

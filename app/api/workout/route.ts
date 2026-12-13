@@ -26,6 +26,7 @@ export const actionSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('update_set'),setId:id,patch:z.object({weight:num.min(0).max(2000).optional(),reps:num.int().min(0).max(100).optional(),rir:num.int().min(0).max(3).nullable().optional(),side:z.enum(['left','right','both']).optional(),type:z.enum(['working','warmup','backoff','drop']).optional(),painLocation:z.string().max(100).optional(),painSeverity:num.int().min(0).max(10).optional(),note:z.string().max(1000).optional()}).refine(p=>Object.keys(p).length>0,'No changes supplied.')}),
  z.object({action:z.literal('delete_set'),setId:id}),
  z.object({action:z.literal('finish'),sessionId:id}),
+ z.object({action:z.literal('resume_timer'),sessionId:id}),
  z.object({action:z.literal('abort'),sessionId:id}),
  z.object({action:z.literal('start'),id:id,name:z.string().trim().min(1).max(80),plan:z.array(id).min(1).max(30),workoutId:id.optional(),expectedRoutineRevision:z.number().int().min(0).optional(),variantChoices:z.record(id,id).optional()}),
  z.object({action:z.literal('session'),sessionId:id,name:z.string().trim().min(1).max(80),notes:z.string().max(4000),plan:z.array(id).min(1).max(30)}),
@@ -190,6 +191,13 @@ export async function performWorkout(owner:string,input:unknown){try{
       query("DELETE FROM sessions WHERE id = ? AND owner = ? AND status = 'discarding'",a.sessionId,owner),
     ]);
     if(!result[0].meta.changes)throw new ApiError(409,'Workout changed before it could be discarded. Reload to check its status.');
+  } else if(a.action==='resume_timer'){
+    const deadline=session!.rules.deadline;
+    if(!deadline||deadline>now)return reply(state);
+    // Clear only a still-expired timer. Do not rewrite the session's full
+    // rules or touch logged sets, progression, pairings, or the routine.
+    const result=await query("UPDATE sessions SET rules = CASE WHEN CAST(json_extract(rules, '$.deadline') AS INTEGER) <= ? THEN json_remove(rules, '$.deadline') ELSE rules END WHERE id = ? AND owner = ? AND status = 'active'",now,a.sessionId,owner).run();
+    if(!result.meta.changes)throw new ApiError(409,'Workout changed. Reload before continuing.');
   } else if(a.action==='finish'){
     const rules={...session!.rules};
     if(rules.program)rules.program={...rules.program,advance:state.sets.some(s=>s.sessionId===a.sessionId&&s.type==='working')};

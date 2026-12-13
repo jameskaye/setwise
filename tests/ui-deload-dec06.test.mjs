@@ -164,3 +164,14 @@ test('swap screen shows the preserved effort even while the starting load is bla
  assert.match(html,/No RIR rating needed/);
  assert.match(html,/Set 1 of 3/);
 });
+
+test('expired training screen offers a timer override, not a generic next-exercise button',async()=>{
+ const {default:WorkoutApp}=await vite.ssrLoadModule('/app/workout-app.tsx');
+ const db=v('clock-rdl','Dumbbell RDL',{minReps:5,maxReps:8,defaultSets:3});
+ const active={id:'s1',name:'Lower day',startedAt:Date.now()-3600000,endedAt:null,status:'active',notes:'',plan:[db.id],
+  rules:{deadline:Date.now()-1000}};
+ const html=renderToStaticMarkup(React.createElement(WorkoutApp,{initialData:snapshot({variants:[db],sessions:[active]})}));
+ assert.match(html,/Time is up/);
+ assert.match(html,/Continue without timer/);
+ assert.doesNotMatch(html,/Continue workout/);
+});

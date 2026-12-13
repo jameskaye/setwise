@@ -23,7 +23,7 @@ export function recommend(v:Variant, session:Session, all:LoggedSet[], side:Side
   const lastWork=work.at(-1),last=lastWork??historic.at(-1);
   if(rules.skipped?.includes(v.id)) return {...base,status:'pause',label:'Exercise skipped',reason:'Your workout constraint pauses this exercise. Choose another exercise or update the constraint.'};
   if(current.some(s=>s.painSeverity>0)) return {...base,status:'pause',label:'Pause this exercise',reason:'Pain was logged on this side. Switch exercises; do not push through pain.'};
-  if(rules.deadline && now>=rules.deadline) return {...base,status:'complete',label:'Time is up',reason:'You reached your workout time limit. Finish the session or update the limit.'};
+  if(rules.deadline && now>=rules.deadline) return {...base,status:'complete',label:'Time is up',reason:'You reached your workout time limit. Choose Continue without timer to keep logging sets in this session.'};
   const programmed=programRecommendation(v,session,all,side,type);
   if(programmed)return programmed;
   if(type!=='warmup' && (type==='working'||rules.maxSets!==undefined) && work.length>=(rules.maxSets??v.defaultSets)) return {...base,weight:last?.weight??null,reps:clamp(last?.reps??min,min,max),status:'complete',label:'Target complete',reason:`${work.length} sets logged${v.unilateral?' on this side':''}. ${rules.maxSets!==undefined?'Your coach set limit is reached.':'Move on, or deliberately add a backoff or drop set.'}`};

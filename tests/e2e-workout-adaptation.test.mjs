@@ -72,3 +72,36 @@ async function setup(h){
  const log=async(id,variantId,weight,reps)=>assert.equal((await post({action:'log',id,sessionId:'heavy',variantId,weight,reps,rir:3,side:'both',type:'working',painLocation:'',painSeverity:0,note:''})).status,200);
  return {post,read,log};
 }
+
+test('front squat to leg press uses the selected machine’s working load and rep range',async()=>{
+ const h=await accountHarness();
+ try{
+  const cookie=(await h.login(h.loginKey)).headers.get('set-cookie').split(';')[0];
+  const post=a=>h.call('/api/workout',cookie,a),read=async()=>(await h.call('/api/workout',cookie)).json();
+  for(const id of ['leg-press-a','leg-press-b'])assert.equal((await post({
+   action:'variant',id,exerciseId:'',baseName:'Leg press',name:id==='leg-press-a'?'Leg press, machine A':'Leg press, machine B',
+   equipment:'Leg press',unilateral:false,loadMode:'machine load',increment:5,minReps:10,maxReps:15,defaultSets:3,
+  })).status,200);
+  const historyId='press-history';
+  assert.equal((await post({action:'start',id:historyId,name:'Leg press history',plan:['leg-press-a','leg-press-b']})).status,200);
+  const makeSet=(id,sessionId,variantId,weight,reps,type='working')=>({
+   action:'log',id,sessionId,variantId,weight,reps,rir:2,side:'both',type,painLocation:'',painSeverity:0,note:'',
+  });
+  for(const set of [
+   makeSet('a-working',historyId,'leg-press-a',155,12),
+   makeSet('a-115-warmup',historyId,'leg-press-a',115,10,'warmup'),
+   makeSet('b-working',historyId,'leg-press-b',225,12),
+  ])assert.equal((await post(set)).status,200);
+  assert.equal((await post({action:'finish',sessionId:historyId})).status,200);
+  await setup(h);
+  const sessionId='heavy';
+  const swap=await post({action:'swap_variant',sessionId,from:'front',to:'leg-press-a',force:true});
+  assert.equal(swap.status,200);
+  const active=(await read()).sessions.find(s=>s.id===sessionId);
+  const press=active.rules.program.lifts.find(l=>l.variantId==='leg-press-a');
+  assert.deepEqual([press.weight.both,press.reps,press.maxReps],[155,10,15]);
+  assert.equal((await post(makeSet('a-working-today',sessionId,'leg-press-a',155,11))).status,200);
+  const logged=(await read()).sets.find(s=>s.id==='a-working-today');
+  assert.deepEqual([logged.suggestedWeight,logged.suggestedReps],[155,10]);
+ }finally{h.close();}
+});

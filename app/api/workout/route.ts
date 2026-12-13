@@ -5,6 +5,7 @@ import {saveRoutineSchema,supersetsSchema} from '@/lib/routine';
 import {buildProgramSession,programWeek,nextProgramWorkout,roundLoad} from '@/lib/rtf';
 import {database,query,initialize,snapshot} from '@/db/store';
 import {interpretCoach,recommend} from '@/lib/coach';
+import {controlledLift,variantPrescription} from '@/lib/swap-prescription';
 import {metricById,metricForVariant,derivedMetricForVariant} from '@/lib/metrics';
 import type {LoggedSet} from '@/lib/model';
 export const dynamic='force-dynamic';
@@ -272,18 +273,12 @@ export async function performWorkout(owner:string,input:unknown){try{
     }
     await query('UPDATE sessions SET name = ?, notes = ?, plan = ? WHERE id = ? AND owner = ?',a.name,a.notes,JSON.stringify(a.plan),a.sessionId,owner).run();}
   else if(a.action==='swap_variant'){
-    // Swap one planned exercise for another mid-workout, preserving its
-    // programmed targets, training max, and progression. For linked
-    // variations the swap is transparent to the chain: same slot, only the
-    // performed variation changes.
-    // Guards refuse ambiguous swaps; pass force:true on the user's explicit
-    // command to override them. A forced swap moves already-logged sets to
-    // the new variant so the work follows the swap, and marks the lift
-    // modified when the target is not a linked variation so automatic
-    // progression holds instead of misattributing the work.
+    // Linked choices keep their intentional shared program slot. Unrelated
+    // exercises need an independent prescription, not the outgoing lift's.
     if(!session!.plan.includes(a.from))throw new InputError('That exercise is not in this workout.');
     if(session!.plan.includes(a.to))throw new InputError('That variation is already in this workout.');
-    if(!state.variants.some(v=>v.id===a.to))throw new InputError('Exercise variant not found.');
+    const variant=state.variants.find(v=>v.id===a.to);
+    if(!variant)throw new InputError('Exercise variant not found.');
     const routine=await latestRoutine(owner);
     const template=routine?.routine.workouts.find(w=>w.id===session!.rules.program?.workoutId);
     const exercise=template?.exercises.find(e=>e.variantId===a.from||(e.linkedVariants??[]).includes(a.from));
@@ -295,14 +290,26 @@ export async function performWorkout(owner:string,input:unknown){try{
       if(!linked)throw new InputError('That is not a linked variation of this exercise.');
     }
     const plan=session!.plan.map(v=>v===a.from?a.to:v);
-    const prescriptions=(session!.prescriptions??[]).map(p=>p.variantId===a.from?{...p,variantId:a.to}:p);
+    const oldPrescriptions=session!.prescriptions??[];
+    const restoring=session!.rules.swappedLifts?.[a.to];
+    const planned=template?.exercises.find(e=>e.variantId===a.to);
+    const independent=variantPrescription(variant);
+    const replacement=restoring
+      ?{...(planned??independent),variantId:a.to,sets:restoring.sets,minReps:restoring.reps,maxReps:restoring.maxReps}
+      :linked?{...(oldPrescriptions.find(p=>p.variantId===a.from)??independent),variantId:a.to,linkedVariants:undefined}
+      :independent;
+    const prescriptions=[...oldPrescriptions.filter(p=>p.variantId!==a.to).map(p=>p.variantId===a.from?replacement:p)];
+    if(!prescriptions.some(p=>p.variantId===a.to))prescriptions.push(replacement);
     const rules={...session!.rules};
-    if(rules.skipped)rules.skipped=rules.skipped.map(v=>v===a.from?a.to:v);
-    if(rules.supersets)rules.supersets=rules.supersets.map(pair=>pair.map(v=>v===a.from?a.to:v) as [string,string]);
+    if(rules.skipped&&linked)rules.skipped=rules.skipped.map(v=>v===a.from?a.to:v);
+    if(rules.supersets)rules.supersets=linked?rules.supersets.map(pair=>pair.map(v=>v===a.from?a.to:v) as [string,string]):rules.supersets.filter(pair=>!pair.includes(a.from));
     // Contrast is keyed by variant too: remap the pair through the swap or
     // the timer keeps pointing at the swapped-out exercise and never fires
     // for the swapped-in one. Rest is per pair position, so it carries over.
-    if(rules.contrast)rules.contrast={...rules.contrast,pair:rules.contrast.pair.map(v=>v===a.from?a.to:v) as [string,string]};
+    if(rules.contrast?.pair.includes(a.from)){
+      if(linked)rules.contrast={...rules.contrast,pair:rules.contrast.pair.map(v=>v===a.from?a.to:v) as [string,string]};
+      else delete rules.contrast;
+    }
     if(rules.program){
       // The lift being swapped out carries the progression earned on its
       // variant — the bumps from earlier sessions, already folded into this
@@ -323,7 +330,8 @@ export async function performWorkout(owner:string,input:unknown){try{
       // trainingMax in place, and a shallow spread would alias the
       // outgoing lift's records — corrupting the stash with the new
       // variant's seed (the stashed 85 lb became the Smith row's 110).
-      const swapped={...l,variantId:a.to,weight:{...l.weight},trainingMax:{...l.trainingMax}};
+      const swapped=linked?{...l,variantId:a.to,weight:{...l.weight},trainingMax:{...l.trainingMax}}
+        :{...controlledLift(variant,replacement),substitute:true};
       // A swap must calibrate from the new variant's own history, not inherit
       // the replaced exercise's load — both for a forced swap to a different
       // exercise (e.g. swapping an RDL in over a leg extension kept the
@@ -336,7 +344,6 @@ export async function performWorkout(owner:string,input:unknown){try{
       // through the TM ratio. With no history for the new variant, seed from
       // its own startingWeight rather than the replaced variant's load.
       const calibrate=(a.force&&!linked)||(linked&&(l.profile==='accessory'||l.profile==='controlled'));
-      if(a.force&&!linked)swapped.modified=true;
       if(calibrate){
         const prior=state.sessions.filter(s=>s.status==='finished')
           .sort((x,y)=>y.startedAt-x.startedAt)
@@ -427,8 +434,8 @@ export async function performWorkout(owner:string,input:unknown){try{
     const result=await query("UPDATE sessions SET plan = ?, prescriptions = ?, rules = ? WHERE id = ? AND owner = ? AND status = 'active'",
       JSON.stringify(plan),JSON.stringify(prescriptions),JSON.stringify(rules),session!.id,owner).run();
     if(!result.meta.changes)throw new ApiError(409,'Workout changed. Reload before swapping.');
-    if(a.force&&loggedSets.length){
-      // Move the work to the new variant so it is not orphaned from the lift.
+    if(a.force&&linked&&loggedSets.length){
+      // Legacy linked-slot correction only. An unrelated swap never relabels sets.
       await database().batch([
         query('UPDATE sets SET variant_id = ? WHERE owner = ? AND session_id = ? AND variant_id = ?',a.to,owner,session!.id,a.from),
         query('UPDATE progressions SET variant_id = ? WHERE owner = ? AND session_id = ? AND variant_id = ?',a.to,owner,session!.id,a.from),
@@ -495,6 +502,7 @@ export async function performWorkout(owner:string,input:unknown){try{
     if(slotIdx<0)throw new InputError('Exercise not in this workout.');
     const ex=workout.exercises[slotIdx];
     const slotVariantId=ex.variantId,slotLinked=[...(ex.linkedVariants??[])];
+    if(live?.rules.program?.lifts.find(l=>l.variantId===a.newVariantId)?.substitute)throw new InputError('This is a today-only substitution. Edit the saved routine to change future sessions.');
     if(live){
       // The slot must currently perform the new variant: if the user
       // navigated to another exercise (or added one to the plan) after the

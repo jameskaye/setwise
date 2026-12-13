@@ -3,12 +3,15 @@ import {useEffect,useRef,useState} from 'react';
 import {LoaderCircle,Check,ArrowUpRight} from 'lucide-react';
 import type {Snapshot} from '@/lib/model';
 import type {Prescription} from '@/lib/routine';
+import {emptyCoachingProfile,type CoachingProfile} from '@/lib/coach-context';
 import type {CoachProposal} from '@/lib/coach-operations';
 
 export function CoachPanel({data,onSaved}:{data:Snapshot;onSaved:(s:Snapshot)=>void}){
  const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[configured,setConfigured]=useState<boolean|null>(null),[proposals,setProposals]=useState<CoachProposal[]>([]);
+ const [profile,setProfile]=useState<CoachingProfile>(emptyCoachingProfile),[revision,setRevision]=useState<number|null>(null);
+ const [profileStatus,setProfileStatus]=useState('');
  const lock=useRef(false),pending=useRef<{message:string;id:string}|null>(null);
- useEffect(()=>{let active=true;fetch('/api/coach',{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error);if(active){setConfigured(d.configured);setProposals(d.proposals);}}).catch(()=>{if(active)setError('Could not load coach. You can keep logging workouts.');});return()=>{active=false;};},[]);
+ useEffect(()=>{let active=true;fetch('/api/coach',{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error);if(active){setConfigured(d.configured);setProposals(d.proposals);setProfile(d.coachingProfile.profile);setRevision(d.coachingProfile.revision);}}).catch(()=>{if(active)setError('Could not load coach. You can keep logging workouts.');});return()=>{active=false;};},[]);
  async function send(action:'propose'|'apply',id?:string){
   if(lock.current)return;lock.current=true;setBusy(true);setError('');
   if(action==='propose'&&pending.current?.message!==message)pending.current={message,id:crypto.randomUUID()};
@@ -20,6 +23,15 @@ export function CoachPanel({data,onSaved}:{data:Snapshot;onSaved:(s:Snapshot)=>v
    if(d.snapshot)onSaved(d.snapshot);
   }catch(e){setError((e as Error).message);}finally{lock.current=false;setBusy(false);}
  }
+ async function saveProfile(){
+  if(lock.current||revision===null)return;
+  lock.current=true;setBusy(true);setProfileStatus('');
+  try{
+   const r=await fetch('/api/coach',{method:'POST',headers:{'Content-Type':'application/json',...(data.account?{'X-Setwise-Account':data.account.id}:{})},body:JSON.stringify({action:'save_profile',expectedRevision:revision,profile})});
+   const d=await r.json();if(!r.ok)throw new Error(d.error);
+   setProfile(d.coachingProfile.profile);setRevision(d.coachingProfile.revision);setProfileStatus('Coach profile saved.');
+  }catch(e){setProfileStatus((e as Error).message);}finally{lock.current=false;setBusy(false);}
+ }
  function targetText(p:CoachProposal,e:Prescription){
    const active=data.sessions.find(s=>s.id===p.sessionId),lift=p.operation?.type==='adjust_workout'?active?.rules.program?.lifts.find(l=>l.variantId===e.variantId):undefined,baseline=active?.prescriptions?.find(x=>x.variantId===e.variantId);
    if(lift){const repsChanged=baseline?(e.minReps!==baseline.minReps||e.maxReps!==baseline.maxReps):e.minReps!==lift.reps||e.maxReps!==lift.maxReps;const sets=baseline&&e.sets===baseline.sets?lift.sets:e.sets;const min=repsChanged?e.minReps:lift.reps,max=repsChanged?e.maxReps:lift.maxReps;return sets+' sets × '+min+(max!==min?'–'+max:'')+' reps'+(!repsChanged&&lift.repOutTarget!==null?' · final set '+lift.repOutTarget+'+ reps':'');}
@@ -28,6 +40,21 @@ export function CoachPanel({data,onSaved}:{data:Snapshot;onSaved:(s:Snapshot)=>v
  }
  return <section className="coach-panel">
   <p className="muted">Ask for a routine or an adjustment. Review the exact changes before applying. Your logged sets stay intact.</p>
+  <details className="coach-profile">
+   <summary>What coach knows about me</summary>
+   <p className="small-copy muted">Save the goals and constraints you want Tell coach to use. It also sees a six-week summary of your logged training. It does not read your ChatGPT or Muse conversations.</p>
+   <form className="coach-form" onSubmit={e=>{e.preventDefault();void saveProfile();}}>
+    {([
+     ['goals','Training goals','What are you training for?'],
+     ['schedule','Typical week','Sports, lifting days, and time available'],
+     ['limitations','Limits and substitutions','Exercises to avoid, and alternatives you already tolerate'],
+     ['preferences','Coaching preferences','What to prioritize when the plan needs to change'],
+    ] as const).map(([key,label,hint])=><label className="form-field" key={key}>{label}<textarea rows={2} maxLength={600} value={profile[key]} disabled={busy||revision===null} placeholder={hint} onChange={e=>{setProfile({...profile,[key]:e.target.value});setProfileStatus('');}}/></label>)}
+    <p className="small-copy muted">Saving stores this in your account. These fields are sent through OpenRouter only when you ask Tell coach. Leave out anything you do not want shared.</p>
+    <button className="wide-button" disabled={busy||revision===null}>Save coach profile <Check size={16}/></button>
+    {profileStatus&&<p className="scope-label" role="status">{profileStatus}</p>}
+   </form>
+  </details>
   {configured===false&&<p className="coach-notice">Coach is waiting for your OpenRouter key. Training, history, and progression are ready to use.</p>}
   <form className="coach-form" onSubmit={e=>{e.preventDefault();void send('propose');}}>
    <label className="form-field">What would you like to change?<textarea rows={3} maxLength={2000} value={message} onChange={e=>setMessage(e.target.value)} placeholder="Skip lat pulldown today, or reduce today’s sets."/></label>

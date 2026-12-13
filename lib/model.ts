@@ -3,7 +3,7 @@ export type SetType = 'working' | 'warmup' | 'backoff' | 'drop';
 export interface Exercise {id:string; name:string;}
 export interface Variant {id:string; exerciseId:string; name:string; equipment:string; unilateral:number; loadMode:string; increment:number; minReps:number; maxReps:number; defaultSets:number;}
 export interface MetricAttempt {id:string; sessionId:string|null; setId:string|null; metricId:string; createdAt:number; value:number; unit:string; timingMethod:'hand'|'electronic'|null; formal:boolean; side:Side; note:string;}
-export interface Rules {supersets?:[string,string][];contrast?:{pair:[string,string];restAfterFirst:number;restAfterSecond:number};program?:import('./rtf').ProgramSession;easy?:boolean; easySince?:number; targetRir?:number; maxSets?:number; minReps?:number; maxReps?:number; skipped?:string[]; deadline?:number;
+export interface Rules {adaptation?:'low-impact';supersets?:[string,string][];contrast?:{pair:[string,string];restAfterFirst:number;restAfterSecond:number};program?:import('./rtf').ProgramSession;easy?:boolean; easySince?:number; targetRir?:number; maxSets?:number; minReps?:number; maxReps?:number; skipped?:string[]; deadline?:number;
  /** Lifts swapped out of this session, keyed by variant id. Swapping back
   * restores the stashed prescription (with its earned progression) instead
   * of re-deriving the load/TM from finished-session history, which drops

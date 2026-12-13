@@ -16,7 +16,7 @@ The standalone entry is `standalone/worker.ts`. Cloudflare D1 is the source of t
 
 ## Optional coach
 
-One endpoint, `/api/coach`, handles status/history (`GET`) and proposal/application (`POST`). Only proposal generation calls OpenRouter. The model defaults to `openai/gpt-4.1-mini`; its structured-output support was verified against the live OpenRouter model catalog.
+One endpoint, `/api/coach`, handles status/history (`GET`) and proposal/application (`POST`). Only proposal generation calls OpenRouter. The coach defaults to [GPT-6.3 Astra](https://openrouter.ai/openai/gpt-6.3-astra) with medium reasoning and strict structured output. A Worker-level `OPENROUTER_MODEL` takes precedence; remove an old override or set it to `openai/gpt-6.3-astra` when deploying. Verify the account can call the model using synthetic data before rollout. The model is not called for exercise swaps, workout logging, or low-impact mode.
 
 Set `OPENROUTER_API_KEY` as a Worker secret. Never add the key to frontend variables or source control. The key is configured as a Cloudflare Worker secret. A live OpenRouter call successfully produced a validated current-workout proposal (two sets per exercise, 3 RIR). The proposal was not applied, and a before/after database snapshot confirmed workout and history were unchanged. Future deployments must preserve the OPENROUTER_API_KEY secret binding.
 

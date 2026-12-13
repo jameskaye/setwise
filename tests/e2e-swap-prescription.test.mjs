@@ -18,6 +18,8 @@ test('front-squat swap uses the unilateral exercise targets and does not relabel
   assert.deepEqual(got.trainingMax,{});
   assert.equal(got.repOutTarget,null);
   assert.equal(s.prescriptions.find(p=>p.variantId==='single').minReps,8);
+  assert.equal(s.prescriptions.find(p=>p.variantId==='single').targetRir,3);
+  assert.deepEqual(s.rules.supersets,[['single','rdl']]);
   assert.equal(state.sets.find(x=>x.id==='front-set').variantId,'front');
   assert.equal(state.routine.revision,1);
   assert.equal(s.rules.contrast,undefined);
@@ -33,7 +35,7 @@ async function setup(h){
  await mk('front','Front squat');await mk('single','Single-leg squat',true);await mk('jump','Box jump');
  await mk('jump-extra','Pogo hops');await mk('rdl','RDL');
  const plan=['front','jump','rdl'];
- const routine={name:'Strength',notes:'',constraints:[],workouts:[{id:'lower',name:'Heavy lower',notes:'',timeLimitMinutes:null,contrast:{pair:['front','jump'],restAfterFirst:60,restAfterSecond:90},exercises:plan.map((variantId,i)=>({variantId,sets:i===0?4:3,minReps:i===2?8:3,maxReps:i===2?12:3,targetRir:2}))}],program:{id:'strength',lifts:[
+ const routine={name:'Strength',notes:'',constraints:[],workouts:[{id:'lower',name:'Heavy lower',notes:'',timeLimitMinutes:null,supersets:[['front','rdl']],contrast:{pair:['front','jump'],restAfterFirst:60,restAfterSecond:90},exercises:plan.map((variantId,i)=>({variantId,sets:i===0?4:3,minReps:i===2?8:3,maxReps:i===2?12:3,targetRir:i===0?3:2}))}],program:{id:'strength',lifts:[
   {workoutId:'lower',variantId:'front',profile:'athletic',trainingMax:225,intensity:.8},
   {workoutId:'lower',variantId:'jump',profile:'plyometric'},
   {workoutId:'lower',variantId:'rdl',profile:'controlled',startingWeight:80},

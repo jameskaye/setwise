@@ -293,16 +293,20 @@ export async function performWorkout(owner:string,input:unknown){try{
     const oldPrescriptions=session!.prescriptions??[];
     const restoring=session!.rules.swappedLifts?.[a.to];
     const planned=template?.exercises.find(e=>e.variantId===a.to);
+    const outgoingPrescription=oldPrescriptions.find(p=>p.variantId===a.from);
+    const outgoingProfile=session!.rules.program?.lifts.find(l=>l.variantId===a.from)?.profile;
+    const withoutRir=outgoingProfile==='plyometric'||outgoingProfile==='sprint'||outgoingProfile==='isometric';
     const independent=variantPrescription(variant);
+    if(!withoutRir&&outgoingPrescription)independent.targetRir=outgoingPrescription.targetRir;
     const replacement=restoring
       ?{...(planned??independent),variantId:a.to,sets:restoring.sets,minReps:restoring.reps,maxReps:restoring.maxReps}
-      :linked?{...(oldPrescriptions.find(p=>p.variantId===a.from)??independent),variantId:a.to,linkedVariants:undefined}
+      :linked?{...(outgoingPrescription??independent),variantId:a.to,linkedVariants:undefined}
       :independent;
     const prescriptions=[...oldPrescriptions.filter(p=>p.variantId!==a.to).map(p=>p.variantId===a.from?replacement:p)];
     if(!prescriptions.some(p=>p.variantId===a.to))prescriptions.push(replacement);
     const rules={...session!.rules};
     if(rules.skipped&&linked)rules.skipped=rules.skipped.map(v=>v===a.from?a.to:v);
-    if(rules.supersets)rules.supersets=linked?rules.supersets.map(pair=>pair.map(v=>v===a.from?a.to:v) as [string,string]):rules.supersets.filter(pair=>!pair.includes(a.from));
+    if(rules.supersets)rules.supersets=rules.supersets.map(pair=>pair.map(v=>v===a.from?a.to:v) as [string,string]);
     // Contrast is keyed by variant too: remap the pair through the swap or
     // the timer keeps pointing at the swapped-out exercise and never fires
     // for the swapped-in one. Rest is per pair position, so it carries over.

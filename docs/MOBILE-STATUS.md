@@ -16,7 +16,7 @@ The standalone entry is `standalone/worker.ts`. Cloudflare D1 is the source of t
 
 ## Optional coach
 
-One endpoint, `/api/coach`, handles status/history (`GET`) and proposal/application (`POST`). Only proposal generation calls OpenRouter. The model defaults to `openai/gpt-4.1-mini`; its structured-output support was verified against the live OpenRouter model catalog.
+One endpoint, `/api/coach`, handles status/history (`GET`) and proposal/application (`POST`). Only proposal generation calls OpenRouter. The coach defaults to [GPT-6.3 Astra](https://openrouter.ai/openai/gpt-6.3-astra) with medium reasoning and strict structured output. A Worker-level `OPENROUTER_MODEL` takes precedence; remove an old override or set it to `openai/gpt-6.3-astra` when deploying. Verify the account can call the model using synthetic data before rollout. The model is not called for exercise swaps, workout logging, or low-impact mode.
 
 Set `OPENROUTER_API_KEY` as a Worker secret. Never add the key to frontend variables or source control. The key is configured as a Cloudflare Worker secret. A live OpenRouter call successfully produced a validated current-workout proposal (two sets per exercise, 3 RIR). The proposal was not applied, and a before/after database snapshot confirmed workout and history were unchanged. Future deployments must preserve the OPENROUTER_API_KEY secret binding.
 
@@ -52,3 +52,7 @@ Deployment `ec77b6f4f4834dce8498c7c9870309ff` adds one-entry logging for both si
 ## RTF coach writes and volume — 2026-09-14
 
 Deployment `25db71e8c7b041e1ae8c9bab8329be7b` enables reviewed coach edits during RTF programs. The real OpenRouter proposal/Apply flow saved requested volume changes as routine revision 7 (main 5, auxiliary 4, accessory 2 sets; controlled work unchanged), preserving 63 logged entries. See [RTF-COACH-EDITS.md](RTF-COACH-EDITS.md).
+
+## Coach profile and training context
+
+In **Tell coach → What coach knows about me**, save editable goals, typical week, limits and substitutions, and coaching preferences. The profile is private to the signed-in Setwise account and never reads or imports ChatGPT or Muse conversations. Saving does not call any model. A later, explicit Tell coach request includes the saved fields and a bounded six-week training summary grouped by exercise, with per-side examples and load convention. Free-text session notes, set notes, and older chat transcripts are not automatically sent to OpenRouter. Clear a field to leave it out of future proposals. If the app creates database tables lazily, the profile table is initialized on first use; `0006_coach_profiles.sql` is also safe to apply before deploying.

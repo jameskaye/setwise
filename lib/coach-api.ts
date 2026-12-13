@@ -29,8 +29,8 @@ function apiFailure(e:unknown){
  console.error('Coach API failed');return json({error:'Storage unavailable. Retry with the same requestId.'},503);
 }
 export async function readBody(r:Request){const body=await r.text();if(body.length>90000)throw new ApiError(413,'Request is too large.');return JSON.parse(body);}
-export async function context(owner:string){
- const s=await snapshot(owner),active=s.sessions.find(w=>w.status==='active');
+export async function context(owner:string,loaded?:Awaited<ReturnType<typeof snapshot>>){
+ const s=loaded??await snapshot(owner),active=s.sessions.find(w=>w.status==='active');
  return {routine:await currentRoutine(owner,s),exercises:s.exercises,variants:s.variants,
  activeSession:active?{...active,configurationVersion:await configurationVersion(active)}:null,
  recentSessions:s.sessions.filter(w=>w.status!=='seed').sort((a,b)=>b.startedAt-a.startedAt).slice(0,5).map(w=>({id:w.id,name:w.name,startedAt:w.startedAt,status:w.status,setCount:s.sets.filter(x=>x.sessionId===w.id).length})),

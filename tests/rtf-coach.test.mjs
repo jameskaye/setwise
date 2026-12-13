@@ -5,7 +5,7 @@ test('RTF coach proposes and applies real edits, preserves logged work and skips
  const h=await accountHarness(),originalFetch=globalThis.fetch;let answer,calls=0;
  try{
  globalThis.__accountEnv.OPENROUTER_API_KEY='test-only';
- globalThis.fetch=async(url,options)=>{calls++;const body=JSON.parse(options.body);assert.ok(body.messages.some(m=>m.content.includes('CAN and SHOULD return adjust_workout')));assert.ok(!body.messages.some(m=>m.content.includes('return operation:null. Do not replace')));return Response.json({choices:[{message:{content:JSON.stringify(answer)}}]});};
+ globalThis.fetch=async(url,options)=>{calls++;const body=JSON.parse(options.body);assert.equal(body.model,'openai/gpt-6.3-astra');assert.equal(body.reasoning.effort,'medium');assert.equal(body.response_format.json_schema.strict,true);assert.ok(!('temperature' in body));assert.ok(body.messages.some(m=>m.content.includes('CAN and SHOULD return adjust_workout')));assert.ok(!body.messages.some(m=>m.content.includes('return operation:null. Do not replace')));return Response.json({choices:[{message:{content:JSON.stringify(answer)}}]});};
  const cookie=(await h.login(h.loginKey)).headers.get('set-cookie').split(';')[0],read=async()=> (await h.call('/api/workout',cookie)).json(),post=a=>h.call('/api/workout',cookie,a),coach=a=>h.call('/api/coach',cookie,a);
  let s=await read();const bench=s.variants.find(v=>v.id.endsWith('-bench')),row=s.variants.find(v=>v.id.endsWith('-row')),extension=s.variants[0];
  const exercises=[bench,row,extension].map(v=>({variantId:v.id,minReps:8,maxReps:12,sets:2,targetRir:0}));

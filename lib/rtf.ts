@@ -62,7 +62,7 @@ export type AthleticProfile='athletic'|'plyometric'|'sprint'|'isometric';
 export type ProgramProfile='main'|'auxiliary'|'accessory'|'controlled'|AthleticProfile;
 export const roundLoad=(load:number,step:number)=>Math.round((load+1e-9)/step)*step;
 export interface ProgramLift {
-  modified?:boolean;variantId:string; profile:ProgramProfile;
+  modified?:boolean;substitute?:boolean;variantId:string; profile:ProgramProfile;
   sets:number; reps:number; maxReps:number; repOutTarget:number|null;
   intensity:number|null; trainingMax:Partial<Record<Side,number>>;
   weight:Partial<Record<Side,number>>; increment:number; isDeload?:boolean;
@@ -364,7 +364,11 @@ export function programRecommendation(v:Variant,session:Session,sets:LoggedSet[]
   if(type==='warmup')return {...base,weight:weight===null?null:roundLoad(weight*.55,lift.increment),label:'Warmup',repOut:false,reason:'Light rehearsal. Warmups do not affect the program.'};
   if(type!=='working')return {...base,status:'pause',label:'Use working sets',reason:'Use Working for the prescribed sets; only completed working sets drive progression.'};
   if(count>=lift.sets)return {...base,status:'complete',label:'Target complete',reason:liftOutcome(session,lift,side,sets).reason};
-  if(session.rules.easy)return {...base,repOut:false,weight:bodyweight?0:weight===null?null:roundLoad(weight*.9,lift.increment),reps:lift.reps,label:'Easy workout',reason:'Rep-out progression is held for this modified workout. Keep the effort comfortable.'};
+  if(session.rules.easy&&!session.rules.adaptation)return {...base,repOut:false,weight:bodyweight?0:weight===null?null:roundLoad(weight*.9,lift.increment),reps:lift.reps,label:'Easy workout',reason:'Rep-out progression is held for this modified workout. Keep the effort comfortable.'};
+  if(session.rules.adaptation==='low-impact'&&lift.profile==='controlled')return {...base,targetRir:3,status:weight===null?'calibrate':'ready',
+    label:'Low-impact strength',reason:'Use a familiar, tolerable load with at least 3 reps in reserve. No rep-out or increase today.'};
+  if(lift.substitute&&lift.profile==='controlled')return {...base,targetRir:2,status:weight===null?'calibrate':'ready',
+    reason:weight===null?'Choose a familiar light load for this exercise; the old lift’s weight does not carry over.':'Use this exercise’s own targets and leave about 2 reps in reserve. This swap does not advance the original lift.'};
   // Athletic performance work: the reason carries the execution standard,
   // not a load target. Plyometrics and sprints are judged on measured
   // performance and landing quality; the set ends if performance drops ~10%.

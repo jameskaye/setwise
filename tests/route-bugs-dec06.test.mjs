@@ -214,9 +214,8 @@ test('log and finish match on id/owner/status only, not the rules JSON string', 
   } finally { h.close(); }
 });
 
-// M2 — swap TM re-anchor divided by intensity while liftOutcome explicitly
-// warns against it (the first-session weight is a guess at this intensity).
-test('M2: swap re-anchors the training max from actual performance, no intensity division', async () => {
+// An unrelated swap uses its own load history but is not a training-max lift.
+test('M2: unrelated swap uses its own weight without creating a training max', async () => {
   const {h, post, mk, active, insertSet} = await setup();
   try {
     assert.equal((await mk('m2-squat', 'Squat', false, 'total load')).status, 200);
@@ -238,8 +237,9 @@ test('M2: swap re-anchors the training max from actual performance, no intensity
     assert.equal((await post({action: 'swap_variant', sessionId: sid, from: 'm2-squat', to: 'm2-press', force: true})).status, 200);
     const lift = (await active()).rules.program.lifts.find((l) => l.variantId === 'm2-press');
     assert.equal(lift.weight.both, 100, 'weight comes from the new variant history');
-    const expected = 100 * (1 + 5 / 30);
-    assert.ok(Math.abs(lift.trainingMax.both - expected) < 0.01, `TM re-anchored from actuals: ${lift.trainingMax.both} vs Epley ${expected} (old code divided by 0.8: ${expected / 0.8})`);
+    assert.deepEqual(lift.trainingMax, {});
+    assert.equal(lift.intensity,null);
+    assert.equal(lift.profile,'controlled');
     assert.equal((await post({action: 'finish', sessionId: sid})).status, 200);
   } finally { h.close(); }
 });

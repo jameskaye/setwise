@@ -25,3 +25,5 @@ export const metricAttempts = sqliteTable('metric_attempts', {
 },t=>[index('idx_metric_attempts_owner_metric').on(t.owner,t.metricId,t.createdAt),index('idx_metric_attempts_owner_session').on(t.owner,t.sessionId)]);
 
 export const privateAccounts=sqliteTable('private_accounts',{owner:text('owner').primaryKey(),slot:text('slot').notNull().unique(),name:text('name').notNull(),keyHash:text('key_hash').notNull().unique(),sessionVersion:integer('session_version').notNull().default(1),createdAt:integer('created_at').notNull()});
+
+export const coachProfiles=sqliteTable('coach_profiles',{owner:text('owner').primaryKey().notNull(),revision:integer('revision').notNull(),profile:text('profile').notNull()});

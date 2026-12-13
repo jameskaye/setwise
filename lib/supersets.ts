@@ -27,7 +27,7 @@ export function nextSupersetSet(state:Snapshot,session:Session,variantId:string,
 }
 
 export function nextAfterSavedSet(state:Snapshot,session:Session,variantId:string,type='working',autoSuperset=true,now=Date.now()):{variantId:string}|{finish:true}|null {
-  if(type!=='working')return null;
+  if(type!=='working'||(session.rules.deadline!==undefined&&now>=session.rules.deadline))return null;
   if(autoSuperset){const paired=nextSupersetSet(state,session,variantId,type,now);if(paired)return {variantId:paired.variantId};}
   const current=state.variants.find(v=>v.id===variantId);
   if(!current||['ready','calibrate'].includes(recommend(current,session,state.sets,'both','working',now).status))return null;

@@ -108,6 +108,7 @@ export default function WorkoutApp({initialData,initialTab}:{initialData?:Snapsh
 
  }
  async function undoSupersetSet(){const last=workoutSets.at(-1);if(!last||!session)return;const d=await mutate({action:'undo',setId:last.id,sessionId:session.id});if(d){choose(last.variantId);setSide(last.side==='right'?'right':'left');toast('Last set undone');}}
+ const timerExpired=!!session?.rules.deadline&&clock>=session.rules.deadline;
  const rec=variant&&session?recommend(variant,session,data.sets,activeSide,kind,clock):null;
  // Variants measured per side (skater bounds): the set covers both sides
  // but the distance is recorded separately for the left and right bound,
@@ -213,8 +214,16 @@ export default function WorkoutApp({initialData,initialTab}:{initialData?:Snapsh
   const done=n>=(session.rules.maxSets??v.defaultSets),skipped=session.rules.skipped?.includes(id);
   return <><span className={`exercise-number ${done?'done':''}`}>{done?<Check size={16}/>:String(session.plan.indexOf(id)+1).padStart(2,'0')}</span><span><strong>{v.name}</strong><small>{skipped?'Skipped today':`${n} / ${session.rules.maxSets??v.defaultSets} sets${v.unilateral?' per side':''}`}</small></span></>;
  }
+ async function resumeAfterTimer(){
+  if(!session||busy)return;
+  const resumed=await mutate({action:'resume_timer',sessionId:session.id});
+  if(resumed&&!resumed.sessions.find(s=>s.id===session.id)?.rules.deadline){
+   setClock(Date.now());setPanel('');toast.success('Workout resumed. The timer is off for this session.');
+  }
+ }
  function nextExercise(){
   if(!session||!variant)return;
+  if(session.rules.deadline&&Date.now()>=session.rules.deadline){setClock(Date.now());return;}
   const available=(v:Variant,side:Side)=>['ready','calibrate'].includes(recommend(v,session,data.sets,side,'working',clock).status);
 
   const start=session.plan.indexOf(variant.id);const ordered=session.plan.slice(start+1).concat(session.plan.slice(0,start));
@@ -290,7 +299,8 @@ export default function WorkoutApp({initialData,initialTab}:{initialData?:Snapsh
  {rec.measureUnit&&<div className="measure-fields">{perSide?perSide.map(p=><label className="form-field" key={p.side}>{metricById(p.metricId)?.name??p.side} ({p.unit})<input type="number" inputMode="decimal" step="1" min="0" value={measureBySide[p.side]===null?'':String(measureBySide[p.side])} placeholder="—" onChange={e=>{const n=Number(e.target.value);setMeasureBySide(m=>({...m,[p.side]:e.target.value!==''&&Number.isFinite(n)&&n>=0?n:null}));}}/></label>):<><label className="form-field">{rec.measureLabel??'Measure'}<input type="number" inputMode="decimal" step={rec.measureUnit==='s'?'0.01':'1'} min="0" value={measure===null?'':String(measure)} placeholder="—" onChange={e=>{const n=Number(e.target.value);setMeasure(e.target.value!==''&&Number.isFinite(n)&&n>=0?n:null);}}/></label>{rec.measureUnit==='s'&&<label className="form-field">Timing<Choice label="Timing method" value={measureTiming} onChange={v=>setMeasureTiming(v as 'hand'|'electronic')} items={[['hand','Hand-timed'],['electronic','Electronic']]}/></label>}</>}<label className="switch-field">Formal test<Switch checked={measureFormal} onCheckedChange={setMeasureFormal}/></label></div>}{!rec.program&&<><div className="rir-heading"><label>Reps in reserve <span>(RIR)</span></label><span>How many more?</span></div><Segments label="Reps in reserve" value={rir} onChange={setRir} items={[{id:'0',label:'0',hint:'Failure'},{id:'1',label:'1',hint:'Hard'},{id:'2',label:'2',hint:'Solid'},{id:'3',label:'3+',hint:'Easy'}]}/></>}{rec.program&&<p className="muted small-copy">{rec.repOut?'Final set: record all completed clean reps. Zero is valid if you could not complete a rep.':'Record the reps you completed. No RIR rating needed.'}</p>}
  <p className="muted small-copy">{variant.unilateral?"Do both sides before logging. Enter the weight and reps for each side once; the weight is not doubled.":""}</p><button className="log-button" onClick={log} disabled={!!unsaved||weight===null||reps===null||!Number.isInteger(reps)||(!rec.repOut&&reps<1)||busy||rec.status==='pause'||rec.status==='complete'}>{busy?<LoaderCircle className="spin" size={22}/>:<Plus size={23}/>}<span>{busy?'Saving set…':'Log Set'}</span><span className="log-side">{variant.unilateral?`L+R · ${count+1}/${goal}`:`${count+1}/${goal}`}</span></button></fieldset>
  <div className="log-footer"><button onClick={()=>setPanel('pain')}><NotebookPen size={15}/>{painSeverity||setNote?'Note added':'Pain or set note'}</button><span><CheckCheck size={15}/>{error?'Save not confirmed':lastSaved?'Saved to your history':'Saves after every set'}</span></div>
- {(rec.status==='complete'||rec.status==='pause')&&<button className="wide-button" onClick={nextExercise}>Continue workout <ArrowRight size={18}/></button>}
+ {timerExpired?<button className="wide-button" disabled={busy} onClick={resumeAfterTimer}>Continue without timer <ArrowRight size={18}/></button>:
+ (rec.status==='complete'||rec.status==='pause')&&<button className="wide-button" onClick={nextExercise}>Continue workout <ArrowRight size={18}/></button>}
  </section>
  {contrastActive&&session&&<div className="contrast-card" role="status">{contrastRemaining>0?<><strong>Rest {contrastRemaining}s</strong><span> — then {contrastPairedName}</span><button className="text-button" onClick={()=>setRestSkipped(lastWorkoutSet!.id)}>Skip</button></>:<strong>Ready — switch to {contrastPairedName}</strong>}</div>}
  <button className="coach-strip" onClick={()=>setPanel('coach')}><span className="coach-strip-icon"><MessageCircle size={21}/></span><span><strong>Tell coach</strong><small>{session.rules.program?"Questions about today’s program?":"Feeling tired? Need to change the plan?"}</small></span><ArrowUpRight size={20}/></button>{ruleChips(session)}

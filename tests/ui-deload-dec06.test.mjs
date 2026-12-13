@@ -149,3 +149,18 @@ test('L5: finished session with 0 sets reads "Finished · no sets logged"',async
   assert.equal((html.match(/Finished · no sets logged/g)??[]).length,1,'exactly one session carries the empty tag');
   assert.equal((html.match(/>Complete</g)??[]).length,1,'exactly one session carries the Complete tag');
 });
+
+test('swap screen shows the preserved effort even while the starting load is blank',async()=>{
+ const {default:WorkoutApp}=await vite.ssrLoadModule('/app/workout-app.tsx');
+ const db=v('db-rdl-variant','Dumbbell RDL',{minReps:8,maxReps:12,defaultSets:4,loadMode:'per dumbbell'});
+ const active={id:'s1',name:'Lower day',startedAt:Date.now(),endedAt:null,status:'active',notes:'',plan:[db.id],
+  prescriptions:[{variantId:db.id,sets:3,minReps:8,maxReps:12,targetRir:3}],
+  rules:{program:{id:'cycle',workoutId:'lower-a',week:3,lifts:[{variantId:db.id,
+   profile:'controlled',sets:3,reps:8,maxReps:12,repOutTarget:null,intensity:null,
+   trainingMax:{},weight:{},increment:5,substitute:true}]}}};
+ const html=renderToStaticMarkup(React.createElement(WorkoutApp,{initialData:snapshot({variants:[db],sessions:[active]})}));
+ assert.match(html,/8–12 reps · 3\+ RIR/);
+ assert.match(html,/Choose a starting load/);
+ assert.match(html,/No RIR rating needed/);
+ assert.match(html,/Set 1 of 3/);
+});

@@ -62,7 +62,7 @@ export type AthleticProfile='athletic'|'plyometric'|'sprint'|'isometric';
 export type ProgramProfile='main'|'auxiliary'|'accessory'|'controlled'|AthleticProfile;
 export const roundLoad=(load:number,step:number)=>Math.round((load+1e-9)/step)*step;
 export interface ProgramLift {
-  modified?:boolean;variantId:string; profile:ProgramProfile;
+  modified?:boolean;substitute?:boolean;variantId:string; profile:ProgramProfile;
   sets:number; reps:number; maxReps:number; repOutTarget:number|null;
   intensity:number|null; trainingMax:Partial<Record<Side,number>>;
   weight:Partial<Record<Side,number>>; increment:number; isDeload?:boolean;
@@ -360,11 +360,22 @@ export function programRecommendation(v:Variant,session:Session,sets:LoggedSet[]
   const weight=work.at(-1)?.weight??lift.weight[side]??null;
   const final=lift.repOutTarget!==null&&count===lift.sets-1;
   const bodyweight=lift.profile==='plyometric'||lift.profile==='sprint'||lift.profile==='isometric';
-  const base={min:lift.reps,max:lift.maxReps,targetRir:0,profile:lift.profile,bodyweight,measureUnit:undefined as 'in'|'s'|undefined,measureLabel:undefined as string|undefined,reps:final?lift.repOutTarget!:lift.reps,weight:bodyweight?0:weight,status:'ready' as Recommendation['status'],label:final?'Final set · rep out':lift.isDeload?'Deload set':'Prescribed set',program:true,repOut:final};
+  const savedRir=session.prescriptions?.find(p=>p.variantId===v.id)?.targetRir;
+  const targetRir=session.rules.targetRir??savedRir??(lift.substitute?2:0);
+  const rirLabel=(rir:number)=>rir===3?'3+ RIR':`${rir} RIR`;
+  const effortLabel=bodyweight||type!=='working'||final?undefined:
+    session.rules.easy?'3+ RIR':session.rules.targetRir!==undefined?rirLabel(targetRir):
+    lift.profile==='athletic'?'RPE 7–8':
+    lift.substitute||(savedRir!==undefined&&savedRir>0&&(lift.profile==='controlled'||lift.profile==='accessory'))?rirLabel(targetRir):
+    (lift.profile==='main'||lift.profile==='auxiliary')&&!lift.isDeload?'1–2 RIR':undefined;
+  const base={min:lift.reps,max:lift.maxReps,targetRir,effortLabel,profile:lift.profile,bodyweight,measureUnit:undefined as 'in'|'s'|undefined,measureLabel:undefined as string|undefined,reps:final?lift.repOutTarget!:lift.reps,weight:bodyweight?0:weight,status:'ready' as Recommendation['status'],label:final?'Final set · rep out':lift.isDeload?'Deload set':'Prescribed set',program:true,repOut:final};
   if(type==='warmup')return {...base,weight:weight===null?null:roundLoad(weight*.55,lift.increment),label:'Warmup',repOut:false,reason:'Light rehearsal. Warmups do not affect the program.'};
   if(type!=='working')return {...base,status:'pause',label:'Use working sets',reason:'Use Working for the prescribed sets; only completed working sets drive progression.'};
   if(count>=lift.sets)return {...base,status:'complete',label:'Target complete',reason:liftOutcome(session,lift,side,sets).reason};
-  if(session.rules.easy)return {...base,repOut:false,weight:bodyweight?0:weight===null?null:roundLoad(weight*.9,lift.increment),reps:lift.reps,label:'Easy workout',reason:'Rep-out progression is held for this modified workout. Keep the effort comfortable.'};
+  if(session.rules.easy)return {...base,repOut:false,targetRir:bodyweight?0:3,effortLabel:bodyweight?undefined:'3+ RIR',weight:bodyweight?0:weight===null?null:roundLoad(weight*.9,lift.increment),reps:lift.reps,label:'Easy workout',reason:'Rep-out progression is held for this modified workout. Keep the effort comfortable.'};
+  if(lift.substitute&&lift.profile==='controlled')return {...base,status:weight===null?'calibrate':'ready',
+    reason:weight===null?`Choose a familiar load for this exercise at ${rirLabel(targetRir)}. The old lift’s weight does not carry over.`:
+      `Use this exercise’s own rep range and aim for ${rirLabel(targetRir)}. This swap does not advance the original lift.`};
   // Athletic performance work: the reason carries the execution standard,
   // not a load target. Plyometrics and sprints are judged on measured
   // performance and landing quality; the set ends if performance drops ~10%.

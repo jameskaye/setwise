@@ -236,7 +236,10 @@ test('M2: unrelated swap uses its own weight without creating a training max', a
     assert.equal((await active()).rules.program.lifts.find((l) => l.variantId === 'm2-squat').weight.both, 160, 'squat starts at 80% of TM 200');
     assert.equal((await post({action: 'swap_variant', sessionId: sid, from: 'm2-squat', to: 'm2-press', force: true})).status, 200);
     const lift = (await active()).rules.program.lifts.find((l) => l.variantId === 'm2-press');
-    assert.equal(lift.weight.both, 100, 'weight comes from the new variant history');
+    // Own history is 100x5 @ 1 RIR; the substitute is prescribed 8 reps
+    // @ 2 RIR, so calibration converts it (100 * 36/40 = 90) rather than
+    // copying 100 verbatim or inheriting the squat's 160.
+    assert.equal(lift.weight.both, 90, 'weight comes from the new variant history, converted to its rep scheme');
     assert.deepEqual(lift.trainingMax, {});
     assert.equal(lift.intensity,null);
     assert.equal(lift.profile,'controlled');

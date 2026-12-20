@@ -35,8 +35,13 @@ test('e2e: swap calibrates across sides', async () => {
     assert.equal((await post({action:'swap_variant', sessionId:sid, from:'e2e-smith', to:'e2e-calf', force:true})).status, 200);
     ctx = await read();
     const lift = ctx.sessions.find(s=>s.status==='active').rules.program.lifts.find(l => l.variantId === 'e2e-calf');
-    assert.equal(lift.weight.left, 245, 'left calibrated from both-side history');
-    assert.equal(lift.weight.right, 245, 'right calibrated from both-side history');
+    // History was 245x15 @ 1 RIR; the substitute is prescribed 8 reps
+    // @ 0 RIR, so calibration converts the load to the rep scheme
+    // (245 * 46/38 = 296.6 -> 295) instead of copying 245 verbatim.
+    // The point of this test is that both sides calibrate from the
+    // both-side history, not the replaced smith's 40.
+    assert.equal(lift.weight.left, 295, 'left calibrated from both-side history');
+    assert.equal(lift.weight.right, 295, 'right calibrated from both-side history');
     assert.equal((await post({action:'finish', sessionId:sid})).status, 200);
   } finally { h.close(); }
 });
@@ -84,9 +89,12 @@ test('e2e: linked accessory swap calibrates from the new variant\'s own history'
     sid = crypto.randomUUID();
     assert.equal((await post({action:'start', id:sid, name:'Swap day', plan:['e2e-db-bench'], workoutId:'e2e-w', expectedRoutineRevision:1})).status, 200);
     assert.equal((await activeLift('e2e-db-bench')).weight.both, 75, 'DB bench prescribes from its own 70 lb history');
-    // Linked swap to Smith bench (no force, no logged sets): calibrates to 210.
+    // Linked swap to Smith bench (no force, no logged sets): calibrates
+    // from its own 210x6 @ 1 RIR history, converted to the slot's 8 reps
+    // @ 1 RIR (210 * 37/39 = 199.2 -> 200), not the DB 75 and not a
+    // verbatim 210 that would fail around rep 6.
     assert.equal((await post({action:'swap_variant', sessionId:sid, from:'e2e-db-bench', to:'e2e-smith-bench'})).status, 200);
-    assert.equal((await activeLift('e2e-smith-bench')).weight.both, 210, 'Smith bench calibrates from its own history, not the DB 75');
+    assert.equal((await activeLift('e2e-smith-bench')).weight.both, 200, 'Smith bench calibrates from its own history, not the DB 75');
     assert.equal((await post({action:'finish', sessionId:sid})).status, 200);
 
     // Session 4: start on Smith (210 from its own history), swap back to DB.
@@ -94,7 +102,10 @@ test('e2e: linked accessory swap calibrates from the new variant\'s own history'
     assert.equal((await post({action:'start', id:sid, name:'Reverse swap day', plan:['e2e-db-bench'], workoutId:'e2e-w', expectedRoutineRevision:1, variantChoices:{'e2e-db-bench':'e2e-smith-bench'}})).status, 200);
     assert.equal((await activeLift('e2e-smith-bench')).weight.both, 210, 'Smith bench prescribes from its own history');
     assert.equal((await post({action:'swap_variant', sessionId:sid, from:'e2e-smith-bench', to:'e2e-db-bench'})).status, 200);
-    assert.equal((await activeLift('e2e-db-bench')).weight.both, 70, 'DB bench calibrates from its own history, not the Smith 210');
+    // DB history was 70x11/10/10 @ 1 RIR; converted to the slot's 8 reps
+    // @ 1 RIR that is 75 — the same load session-build prescribes from
+    // the cleared rep-out — not the Smith 210 and not a verbatim 70.
+    assert.equal((await activeLift('e2e-db-bench')).weight.both, 75, 'DB bench calibrates from its own history, not the Smith 210');
     assert.equal((await post({action:'finish', sessionId:sid})).status, 200);
   } finally { h.close(); }
 });

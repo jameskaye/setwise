@@ -5,7 +5,7 @@ import {saveRoutineSchema,supersetsSchema} from '@/lib/routine';
 import {buildProgramSession,programWeek,nextProgramWorkout,roundLoad} from '@/lib/rtf';
 import {database,query,initialize,snapshot} from '@/db/store';
 import {interpretCoach,recommend} from '@/lib/coach';
-import {controlledLift,variantPrescription} from '@/lib/swap-prescription';
+import {calibratedSwapWeight,controlledLift,variantPrescription} from '@/lib/swap-prescription';
 import {metricById,metricForVariant,derivedMetricForVariant} from '@/lib/metrics';
 import type {LoggedSet} from '@/lib/model';
 export const dynamic='force-dynamic';
@@ -367,11 +367,15 @@ export async function performWorkout(owner:string,input:unknown){try{
           // side it was logged on: history may be 'both' while the lift is
           // unilateral (or vice versa), and the per-side lookup above left
           // left/right at the replaced exercise's load (40 instead of 245).
+          // The weight is converted to the substitute's prescribed reps at
+          // its target RIR: the demonstrated load was performed at its own
+          // rep scheme, and copying it verbatim into a different scheme
+          // misprescribes it (155x5 history as 155x3 @ 2 RIR, Dec 20).
           const lastBySide=(side:'left'|'right'|'both')=>work.filter(s=>s.side===side).sort((x,y)=>y.createdAt-x.createdAt)[0];
           const fallback=work.sort((x,y)=>y.createdAt-x.createdAt)[0];
           for(const side of ['left','right','both'] as const){
             const set=lastBySide(side)??fallback;
-            if(set&&swapped.weight)swapped.weight[side]=set.weight;
+            if(set&&swapped.weight)swapped.weight[side]=calibratedSwapWeight(set,swapped.reps,replacement.targetRir,variant.increment);
           }
           if(swapped.intensity){
             const best=work.reduce((m,s)=>s.reps>m.reps?s:m,work[0]);

@@ -7,6 +7,7 @@ export const coachOperationSchema=z.discriminatedUnion('type',[
  z.object({type:z.literal('replace_routine'),routine:routineSchema}).strict(),
 ]);
 export const coachAnswerSchema=z.object({reply:z.string().trim().min(1).max(3000),operation:coachOperationSchema.nullable()}).strict();
+export type CoachOperation=z.infer<typeof coachOperationSchema>;
 export type CoachAnswer=z.infer<typeof coachAnswerSchema>;
 export interface CoachProposal extends CoachAnswer {id:string;status:string;message:string;sessionId:string|null;expectedConfiguration:string|null;expectedRevision:number;}
 

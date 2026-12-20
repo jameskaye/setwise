@@ -178,6 +178,7 @@ export async function performWorkout(owner:string,input:unknown){try{
     if(existing)await database().batch([query('DELETE FROM progressions WHERE owner = ? AND set_id = ?',owner,a.setId),query('DELETE FROM metric_attempts WHERE owner = ? AND set_id = ?',owner,a.setId),query('DELETE FROM sets WHERE owner = ? AND id = ?',owner,a.setId)]);
     return reply({...await snapshot(owner),setDeleted:{id:a.setId,deleted:!!existing}});
   } else if(a.action==='abort'){
+    await initialize(owner);
     // Lock the active session and delete its children in the same transaction.
     // A concurrent finish wins or loses the lock; completed history is never erased.
     const guard="EXISTS (SELECT 1 FROM sessions WHERE id = ? AND owner = ? AND status = 'discarding')";
@@ -187,7 +188,7 @@ export async function performWorkout(owner:string,input:unknown){try{
       query(`DELETE FROM metric_attempts WHERE session_id = ? AND owner = ? AND ${guard}`,a.sessionId,owner,a.sessionId,owner),
       query(`DELETE FROM sets WHERE session_id = ? AND owner = ? AND ${guard}`,a.sessionId,owner,a.sessionId,owner),
       query(`DELETE FROM coach_messages WHERE session_id = ? AND owner = ? AND ${guard}`,a.sessionId,owner,a.sessionId,owner),
-      query(`DELETE FROM coach_requests WHERE owner = ? AND json_extract(proposal, '$.sessionId') = ? AND ${guard}`,owner,a.sessionId,a.sessionId,owner),
+      query(`DELETE FROM coach_requests WHERE owner = ? AND (session_id = ? OR json_extract(proposal, '$.sessionId') = ?) AND ${guard}`,owner,a.sessionId,a.sessionId,a.sessionId,owner),
       query("DELETE FROM sessions WHERE id = ? AND owner = ? AND status = 'discarding'",a.sessionId,owner),
     ]);
     if(!result[0].meta.changes)throw new ApiError(409,'Workout changed before it could be discarded. Reload to check its status.');

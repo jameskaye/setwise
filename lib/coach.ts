@@ -21,9 +21,20 @@ export function recommend(v:Variant, session:Session, all:LoggedSet[], side:Side
   const work=current.filter(s=>s.type!=='warmup');
   const historic=relevant.filter(s=>s.sessionId!==session.id && s.type==='working');
   const lastWork=work.at(-1),last=lastWork??historic.at(-1);
-  if(rules.skipped?.includes(v.id)) return {...base,status:'pause',label:'Exercise skipped',reason:'Your workout constraint pauses this exercise. Choose another exercise or update the constraint.'};
-  if(current.some(s=>s.painSeverity>0)) return {...base,status:'pause',label:'Pause this exercise',reason:'Pain was logged on this side. Switch exercises; do not push through pain.'};
-  if(rules.deadline && now>=rules.deadline) return {...base,status:'complete',label:'Time is up',reason:'You reached your workout time limit. Choose Continue without timer to keep logging sets in this session.'};
+  // Blocking states (skipped, pain, timer expired) are overlays on the
+  // prescription, not replacements for it: status/label/reason change so
+  // logging stays blocked, but weight/reps carry through. Returning a bare
+  // base here (weight:null, reps:min) blanked the entry fields the client
+  // syncs from the recommendation — the Dec 20 "timer is up" weight wipe.
+  if(rules.skipped?.includes(v.id)){
+    const underlying=recommend(v,{...session,rules:{...rules,skipped:rules.skipped.filter(id=>id!==v.id)}},all,side,type,now);
+    return {...underlying,status:'pause',label:'Exercise skipped',reason:'Your workout constraint pauses this exercise. Choose another exercise or update the constraint.'};
+  }
+  if(current.some(s=>s.painSeverity>0)) return {...base,weight:last?.weight??null,reps:last?clamp(last.reps,min,max):min,status:'pause',label:'Pause this exercise',reason:'Pain was logged on this side. Switch exercises; do not push through pain.'};
+  if(rules.deadline && now>=rules.deadline){
+    const underlying=recommend(v,{...session,rules:{...rules,deadline:undefined}},all,side,type,now);
+    return {...underlying,status:'complete',label:'Time is up',reason:'You reached your workout time limit. Choose Continue without timer to keep logging sets in this session.'};
+  }
   const programmed=programRecommendation(v,session,all,side,type);
   if(programmed)return programmed;
   if(type!=='warmup' && (type==='working'||rules.maxSets!==undefined) && work.length>=(rules.maxSets??v.defaultSets)) return {...base,weight:last?.weight??null,reps:clamp(last?.reps??min,min,max),status:'complete',label:'Target complete',reason:`${work.length} sets logged${v.unilateral?' on this side':''}. ${rules.maxSets!==undefined?'Your coach set limit is reached.':'Move on, or deliberately add a backoff or drop set.'}`};

@@ -114,7 +114,15 @@ export default function WorkoutApp({initialData,initialTab}:{initialData?:Snapsh
  // but the distance is recorded separately for the left and right bound,
  // so the lateral-bound asymmetry stays meaningful.
  const perSide=variant?perSideMetricsForVariant(variant.id):null;
- const weight=draft?draft.weight:rec?.weight??null,reps=draft?draft.reps:rec?.reps??10;
+ // A blocking recommendation (timer expired, paused, complete) must never
+ // blank the entry fields: if it carries no weight, fall back to the
+ // prescribed or last logged weight. A genuinely new lift has neither and
+ // stays blank ("Choose a starting load"). Manual edits (draft) always win
+ // and are untouched by timer expiry/resume.
+ const programLift=session?.rules.program?.lifts.find(l=>l.variantId===variant?.id);
+ const blockedNoWeight=!!rec&&(rec.status==='pause'||rec.status==='complete')&&rec.weight===null;
+ const fallbackWeight=programLift?.weight.both??programLift?.weight.left??programLift?.weight.right??(variant&&session?data.sets.filter(s=>s.sessionId===session.id&&s.variantId===variant.id&&s.type!=='warmup').sort((a,b)=>a.createdAt-b.createdAt).at(-1)?.weight??null:null);
+ const weight=draft?draft.weight:rec?.weight??(blockedNoWeight?fallbackWeight:null),reps=draft?draft.reps:blockedNoWeight?(programLift?.reps??rec.reps):rec?.reps??10;
  const workoutSets=data.sets.filter(s=>s.sessionId===session?.id).sort((a,b)=>a.createdAt-b.createdAt);
  const currentSets=workoutSets.filter(s=>s.variantId===variant?.id);
  const previous=data.sets.filter(s=>s.variantId===variant?.id&&s.sessionId!==session?.id&&s.type==='working').sort((a,b)=>b.createdAt-a.createdAt);
